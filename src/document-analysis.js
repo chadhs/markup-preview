@@ -57,10 +57,21 @@ function parseOrg(source) {
 
 // No DOM or highlighting dependencies: this module is also bundled for Electron.
 export function analyzeDocument({ source, format }) {
+  if (format === 'asciidoc') {
+    // Keep the AsciiDoc processor out of the common Org/Markdown startup path.
+    return import('./asciidoc.js').then(async ({ parseAsciiDoc }) => {
+      const { tree, metadata } = await parseAsciiDoc(source);
+      return indexDocument(source, format, tree, metadata);
+    });
+  }
   if (!['org', 'markdown'].includes(format)) throw new Error('Unsupported document format.');
   const org = format === 'org' ? orgMetadata(source) : null;
   const tree = format === 'org' ? parseOrg(org.source)
     : fromMarkdown(source, { extensions: [gfm(), frontmatter(['yaml', 'toml'])], mdastExtensions: [gfmFromMarkdown(), frontmatterFromMarkdown(['yaml', 'toml'])] });
+  return indexDocument(source, format, tree, org?.metadata ?? markdownMetadata(tree));
+}
+
+function indexDocument(source, format, tree, metadata) {
   const images = [], diagrams = [], links = [];
   const definitions = new Map(), nodes = new WeakMap();
   const visit = visitTree;
@@ -69,7 +80,8 @@ export function analyzeDocument({ source, format }) {
   });
   let diagramCharacters = 0;
   visit(tree, (node) => {
-    const start = node.position?.start.offset, end = node.position?.end.offset;
+    if (!node.position) return;
+    const start = node.position.start.offset, end = node.position.end.offset;
     const reference = source.slice(start, end);
     const descriptor = { start, end, reference };
     let image, link, code;
@@ -78,7 +90,7 @@ export function analyzeDocument({ source, format }) {
         image = orgImageTarget(reference);
         // Keep the complete file target, including Org :: search suffixes.
         link = /^\[\[([^\]\r\n]+)/.exec(reference)?.[1];
-        if (node.path?.protocol === 'internal' && !/\.(?:org|md|markdown)(?:#|::|$)/i.test(link || '')) link = undefined;
+        if (node.path?.protocol === 'internal' && !formats.documentFormat((link || '').split(/#|::/)[0])) link = undefined;
       }
       if (node.type === 'block' && node.name.toLowerCase() === 'src' && node.params?.[0]?.toLowerCase() === 'mermaid') code = node.value;
     } else {
@@ -93,7 +105,7 @@ export function analyzeDocument({ source, format }) {
     const indexed = {};
     if (image && images.length < MAX_IMAGE_LINKS && reference.length <= 8192) {
       indexed.image = { ...descriptor, id: images.length, target: image, label: format === 'org' ? node.path?.value || image : image,
-        ...(format === 'markdown' ? { alt: node.alt || '' } : {}) };
+        ...(format !== 'org' ? { alt: node.alt || '' } : {}) };
       images.push(indexed.image);
     }
     if (!image && localLinkUrl(link)) {
@@ -109,5 +121,5 @@ export function analyzeDocument({ source, format }) {
     }
     nodes.set(node, indexed);
   });
-  return { tree, images, diagrams, links, definitions, nodes, metadata: org?.metadata ?? markdownMetadata(tree) };
+  return { tree, images, diagrams, links, definitions, nodes, metadata };
 }

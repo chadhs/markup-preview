@@ -18,7 +18,7 @@ function resolveDocumentLink(documentPath, value, options) {
   const decode = (value) => { try { return decodeURIComponent(value); } catch { return value; } };
   if (fragment) fragment.value = decode(fragment.value);
   const file = resolveLocalPath(documentPath, target, options);
-  if (!documentFormat(file)) throw new Error('Links can open only .org, .md, or .markdown documents.');
+  if (!documentFormat(file)) throw new Error('Links can open only Org, Markdown or AsciiDoc documents.');
   return { file, fragment };
 }
 

@@ -88,6 +88,7 @@ jobs:
           ditto -xk release/*.zip "$RUNNER_TEMP/markup-preview-packaged"
           codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/markup-preview-packaged/Markup Preview.app"
           python3 scripts/check-mac-bundle.py "$RUNNER_TEMP/markup-preview-packaged/Markup Preview.app"
+          swift scripts/check-mac-handlers.swift "$RUNNER_TEMP/markup-preview-packaged/Markup Preview.app"
           MARKUP_PREVIEW_EXECUTABLE="$RUNNER_TEMP/markup-preview-packaged/Markup Preview.app/Contents/MacOS/Markup Preview" node scripts/smoke.mjs
       - name: Verify the macOS DMG app signature
         if: runner.os == 'macOS'

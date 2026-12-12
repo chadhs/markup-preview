@@ -4,12 +4,20 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { builtinModules } from 'node:module';
+import { fileURLToPath } from 'node:url';
 await build({
   configFile: false,
-  resolve: { conditions: ['node'], mainFields: ['module', 'main'] },
+  resolve: {
+    // Use the same Asciidoctor build as the reader, without Node template engines.
+    conditions: ['browser', 'node'], mainFields: ['module', 'main'],
+    alias: { 'decode-named-character-reference': fileURLToPath(import.meta.resolve('decode-named-character-reference')) },
+  },
   build: {
     target: 'node22', outDir: 'dist', emptyOutDir: false, minify: false,
-    rolldownOptions: { external: [...builtinModules, ...builtinModules.map((name) => `node:${name}`)] },
+    rolldownOptions: {
+      external: [...builtinModules, ...builtinModules.map((name) => `node:${name}`)],
+      output: { codeSplitting: false },
+    },
     lib: { entry: 'src/document-analysis.js', formats: ['cjs'], fileName: () => 'document-analysis.cjs' },
   },
 });
@@ -21,6 +29,9 @@ try {
   execFileSync(process.execPath, ['-e', String.raw`
     const assert = require('node:assert/strict');
     const { analyzeDocument } = require(process.argv[1]);
+    analyzeDocument({ format: 'asciidoc', source: '= Title\n\nimage::chart.png[Chart]' })
+      .then((analysis) => assert.equal(analysis.images[0].target, 'chart.png'))
+      .catch((error) => { console.error(error); process.exitCode = 1; });
     for (const [format, source] of [['org', '[[file:chart.png]]'], ['markdown', '![Chart](chart.png)']]) {
       assert.equal(analyzeDocument({ source, format }).images[0].target.replace(/^file:/, ''), 'chart.png');
     }

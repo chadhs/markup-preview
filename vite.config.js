@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
 export default defineConfig({
   base: './',
+  worker: { format: 'es' },
   // The browser entry uses document.createElement; workers need the package's
   // DOM-free character table, also used by our Node analysis bundle.
   resolve: { alias: { 'decode-named-character-reference': fileURLToPath(import.meta.resolve('decode-named-character-reference')) } },

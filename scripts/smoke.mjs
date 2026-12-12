@@ -16,6 +16,8 @@ import { checkRemoteImages } from './lib/remote-images-smoke.mjs';
 import { checkLocalPaths } from './lib/local-paths-smoke.mjs';
 import { checkRenderRecovery } from './lib/render-recovery-smoke.mjs';
 import { checkProcessing } from './lib/processing-smoke.mjs';
+import { checkSearch } from './lib/search-smoke.mjs';
+import { checkAsciiDoc } from './lib/asciidoc-smoke.mjs';
 
 const directory = await mkdtemp(path.join(tmpdir(), 'markup-preview-smoke-'));
 const file = path.join(directory, 'smoke café 日本語.org');
@@ -49,6 +51,8 @@ try {
   await window.locator('#preview-tab').click();
   await checkRenderRecovery(window, directory, file);
   await checkProcessing(window, directory, file);
+  await checkSearch(window, directory);
+  await checkAsciiDoc(window, directory);
   await checkAppearance(window);
   await checkTitlebar(app, window, executablePath ? 'packaged' : 'desktop');
   await window.locator('#find-button').click();
@@ -120,7 +124,7 @@ try {
   }
   expect(await app.evaluate(() => globalThis.openedLinks)).toEqual(['http://example.com/', 'https://example.com/', 'mailto:reader@example.invalid']);
   await drop(unsupported);
-  await expect(window.locator('#error')).toContainText('Choose an .org, .md, or .markdown file.');
+  await expect(window.locator('#error')).toContainText('Choose an .org, .md, .markdown, .adoc, or .asciidoc file.');
   await drop(oversized);
   await expect(window.locator('#error')).toContainText('up to 16 MiB');
   await drop(file);
@@ -164,7 +168,7 @@ try {
     child.once('exit', (code) => code === 0 ? resolve() : reject(new Error(`Second instance exited ${code}`)));
   });
   await expect.poll(() => app.evaluate(() => globalThis.cliHandoffPaths)).toEqual([unsupported]);
-  await expect(window.locator('#error')).toContainText('Choose an .org, .md, or .markdown file.');
+  await expect(window.locator('#error')).toContainText('Choose an .org, .md, .markdown, .adoc, or .asciidoc file.');
   // Desktop launchers can pass file:// URLs, including encoded spaces/Unicode.
   const uriChild = spawn(electronExecutable, [...appArgs, pathToFileURL(path.join(directory, 'links.org')).href, profileArg], { env, stdio: 'ignore' });
   await new Promise((resolve, reject) => {

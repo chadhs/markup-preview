@@ -1,11 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderOrg } from '../src/org.js';
+import { resolveAnchor } from '../src/anchors.js';
 import { execFileSync } from 'node:child_process';
 
 test('duplicate headings keep stable IDs around existing suffixed headings', () => {
   const result = renderOrg('* Same\n* Same-2\n* Same\n* Same\n* Same-3\n* Same');
   assert.deepEqual(result.outline.map((heading) => heading.id), ['org-same', 'org-same-2', 'org-same-3', 'org-same-4', 'org-same-3-2', 'org-same-5']);
+});
+
+test('explicit Org IDs win over generated anchors for inline and cross-file links', () => {
+  const parsed = renderOrg('* Foo\n* Bar\n:PROPERTIES:\n:CUSTOM_ID: foo\n:END:\n[[#foo][Explicit]] [[*Foo][Heading]]');
+  assert.deepEqual(parsed.outline.map(({ id }) => id), ['org-foo-2', 'org-foo']);
+  assert.match(parsed.html, /href="#org-foo">Explicit/);
+  assert.match(parsed.html, /href="#org-foo-2">Heading/);
+  assert.equal(resolveAnchor(structuredClone(parsed), { kind: 'anchor', value: 'foo' }), 'org-foo');
+  assert.equal(resolveAnchor(parsed, { kind: 'heading', value: 'Foo' }), 'org-foo-2');
+});
+
+test('distinct custom IDs with the same slug still have independent targets', () => {
+  const parsed = renderOrg('* A\n:PROPERTIES:\n:CUSTOM_ID: id.one\n:END:\n* B\n:PROPERTIES:\n:CUSTOM_ID: id-one\n:END:\n[[#id.one][First]] [[#id-one][Second]]');
+  assert.match(parsed.html, /href="#org-id-one">First/);
+  assert.match(parsed.html, /href="#org-id-one-2">Second/);
+  assert.equal(parsed.anchors['id.one'], 'org-id-one');
+  assert.equal(parsed.anchors['id-one'], 'org-id-one-2');
 });
 
 test('many duplicate headings render within a bounded subprocess deadline', () => {
@@ -41,6 +59,14 @@ test('emphasis, nested lists, checkboxes, tables and source blocks', () => {
   assert.match(html, /disabled checked/);
   assert.match(html, /<thead><tr><th> Name <\/th>/);
   assert.match(html.replace(/<\/?span\b[^>]*>/g, ''), /console.log\(&quot;&lt;hello&gt;&quot;\)/);
+});
+
+test('partially checked Org tasks preserve mixed state and nested code keeps literal dollars', () => {
+  const { html } = renderOrg('- [-] Parent\r\n  - [X] =echo $$=\r\n  - [ ] =$&=');
+  assert.match(html, /disabled data-mixed aria-label="Partially complete"> Parent/);
+  assert.equal((html.match(/disabled checked/g) || []).length, 1);
+  assert.ok(html.includes('aria-label="Complete"> <code>echo $$</code>'));
+  assert.ok(html.includes('aria-label="Incomplete"> <code>$&amp;</code>'));
 });
 
 test('embedded HTML, code, attributes and unsafe links stay inert', () => {

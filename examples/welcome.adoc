@@ -1,0 +1,51 @@
+= Your words, in AsciiDoc.
+Markup Preview
+
+Open this file in your editor and change the title. Save it and watch
+the heading above update. Switch to *Source* to see the original text.
+
+== A notebook for the garden
+
+This spring I'm planting _sugar snap peas_ along the fence. Last year
+the first shoots came up on day eight. This time I'll keep a record.
+
+* [x] Soak the seeds overnight.
+* [x] Mark a row along the fence.
+* [ ] Check for tendrils each morning.
+
+TIP: Use the outline to jump between sections, or follow this link to
+<<plan,the planting plan>>.
+
+== Field notes
+
+[options="header"]
+|===
+|Day |Observation
+
+|1 |Seeds planted in damp soil.
+|4 |A light rain overnight.
+|7 |Two green tips just above the soil.
+|===
+
+Germination:: The moment a seed starts to grow.
+Tendril:: A curling shoot that helps the vine climb.
+
+[#plan]
+== The planting plan
+
+Expand *Show source* to see how this diagram is written.
+
+[source,mermaid]
+----
+flowchart LR
+  Soak --> Plant
+  Plant --> Water
+  Water --> Sprout
+  Sprout --> Climb
+----
+
+== Keep exploring
+
+Save your next notebook with the `.adoc` or `.asciidoc` extension.
+Open the xref:welcome.org[Org notebook] or visit the
+xref:welcome.md#code-and-diagrams[Markdown example] in another tab.

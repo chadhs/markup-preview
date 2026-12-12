@@ -45,7 +45,12 @@ function requestDocuments(paths) {
   win?.focus();
 }
 async function picker() {
-  const options = { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Org and Markdown documents', extensions: DOCUMENT_EXTENSIONS }, { name: 'Org documents', extensions: ['org'] }, { name: 'Markdown documents', extensions: ['md', 'markdown'] }] };
+  const options = { properties: ['openFile', 'multiSelections'], filters: [
+    { name: 'All supported documents', extensions: DOCUMENT_EXTENSIONS },
+    { name: 'Org documents', extensions: ['org'] },
+    { name: 'Markdown documents', extensions: ['md', 'markdown'] },
+    { name: 'AsciiDoc documents', extensions: ['adoc', 'asciidoc'] },
+  ] };
   const { canceled, filePaths } = await (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options));
   if (!canceled && filePaths.length) requestDocuments(filePaths);
 }

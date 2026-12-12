@@ -10,6 +10,6 @@ assert info['CFBundleName'] == 'Markup Preview'
 assert info['CFBundleExecutable'] == 'Markup Preview'
 documents = info['CFBundleDocumentTypes']
 extensions = {extension for document in documents for extension in document['CFBundleTypeExtensions']}
-assert {'org', 'md', 'markdown'} <= extensions
+assert {'org', 'md', 'markdown', 'adoc', 'asciidoc'} <= extensions
 assert all(document['CFBundleTypeRole'] == 'Viewer' for document in documents)
-print('macOS app identity and Org/Markdown viewer associations verified.')
+print('macOS app identity and Org/Markdown/AsciiDoc viewer associations verified.')

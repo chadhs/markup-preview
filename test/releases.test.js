@@ -5,14 +5,24 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { planRelease, releaseSource, parseVersion, stampVersion, assetNames, verifyAssets, sha256, assertMainRelease, uploadAndPublish, releaseNotes } from '../scripts/lib/releases.mjs';
 const source = 'a'.repeat(40);
+const earlier = 'b'.repeat(40);
+const descendsFromEarlier = (ancestor, descendant) => ancestor === earlier && descendant === source;
 
 test('first release uses the initial version, then increments minors numerically', () => {
   assert.equal(planRelease('0.1.0', [], source).version, '0.1.0');
-  const tags = ['v0.9.9', 'v0.10.2', 'v1.0.0-beta.1', 'irrelevant'].map((tag) => ({ tag, source: 'b'.repeat(40) }));
-  const result = planRelease('0.1.0', tags, source);
+  const tags = ['v0.9.9', 'v0.10.2', 'v1.0.0-beta.1', 'irrelevant'].map((tag) => ({ tag, source: earlier }));
+  const result = planRelease('0.1.0', tags, source, descendsFromEarlier);
   assert.equal(result.version, '0.11.0');
   assert.equal(result.previous, 'v0.10.2');
-  assert.equal(planRelease('0.1.0', [{ tag: 'v2.4.7' }], source).version, '2.5.0');
+  assert.equal(planRelease('0.1.0', [{ tag: 'v2.4.7', source: earlier }], source, descendsFromEarlier).version, '2.5.0');
+});
+
+test('an untagged source overtaken by a newer release cannot acquire a later version', () => {
+  const tags = [{ tag: 'v0.12.0', source }, { tag: 'v0.9.0', source: 'c'.repeat(40) }];
+  const result = planRelease('0.7.0', tags, earlier, descendsFromEarlier);
+  assert.deepEqual(result, { source: earlier, supersededBy: 'v0.12.0' });
+  assert.throws(() => planRelease('0.7.0', tags, earlier, () => false), /diverged/);
+  assert.throws(() => planRelease('0.7.0', tags, earlier, () => { throw new Error('Missing Git history'); }), /Missing Git history/);
 });
 
 test('reruns reuse their source tag, even if a later release exists', () => {
@@ -56,6 +66,16 @@ test('all eight assets and matching checksums are required before publication', 
     await writeFile(path.join(dir, names[6]), await line(names[2]) + await line(names[3]));
     await writeFile(path.join(dir, names[7]), await line(names[4]));
     assert.equal((await verifyAssets(dir, '0.2.0')).length, 8);
+    // The package hashes are all valid, but the wrong platform files contain them.
+    await writeFile(path.join(dir, names[5]), await line(names[4]));
+    await writeFile(path.join(dir, names[7]), await line(names[0]) + await line(names[1]));
+    await assert.rejects(verifyAssets(dir, '0.2.0'), /Invalid checksum entry in SHA256SUMS-darwin-arm64/);
+    await writeFile(path.join(dir, names[7]), await line(names[4]));
+    await writeFile(path.join(dir, names[5]), await line(names[1]));
+    await assert.rejects(verifyAssets(dir, '0.2.0'), /Missing checksum/);
+    await writeFile(path.join(dir, names[5]), (await line(names[1])).repeat(2));
+    await assert.rejects(verifyAssets(dir, '0.2.0'), /Duplicate checksum/);
+    await writeFile(path.join(dir, names[5]), await line(names[0]) + await line(names[1]));
     await rm(path.join(dir, names[4]));
     await assert.rejects(verifyAssets(dir, '0.2.0'), /exactly the macOS, Linux, and Windows/);
     await writeFile(path.join(dir, names[4]), 'Tampered Windows installer');
@@ -121,6 +141,9 @@ test('release notes use the actual version and source, without stale publication
   assert.match(notes, /SHA256SUMS-win32-x64\.txt/);
   assert.match(notes, /unsigned/);
   assert.match(notes, /MARKUP_PREVIEW_VERSION=0\.12\.0/);
+  assert.match(notes, /AsciiDoc \(\.adoc, \.asciidoc\)/);
+  assert.match(notes, /Open with option for Org, Markdown, and AsciiDoc/);
+  assert.match(notes, /Includes, custom extensions, HTML passthrough, and publication layouts are unsupported/);
   assert.ok(notes.includes('/blob/v0.12.0/README.org#install'));
   assert.ok(notes.includes(source));
   assert.match(notes, /Merged feature A/);
@@ -140,12 +163,17 @@ test('manual recovery and merged-PR fallback only allow trusted main events', ()
 });
 
 
-test('draft retries work when GitHub omits the draft from the tag endpoint', async () => {
-  const api = fakeGitHub({ existing: { id: 1, tag_name: 'v0.1.0', draft: true, upload_url: 'https://uploads.github.com/test', assets: [] }, draftOnly: true });
-  await uploadAndPublish(api, plan, assets, 'Notes');
+test('a tagged historical draft can finish without becoming latest even if the tag endpoint omits it', async () => {
+  const legacySource = releaseSource('d'.repeat(40), `Org-Preview-Source: ${earlier}`, [earlier]);
+  const tags = [{ tag: 'v0.1.0', source: legacySource }, { tag: 'v0.2.0', source }];
+  const retry = planRelease('0.1.0', tags, earlier, descendsFromEarlier);
+  assert.equal(retry.tag, 'v0.1.0');
+  const api = fakeGitHub({ existing: { id: 1, tag_name: retry.tag, draft: true, upload_url: 'https://uploads.github.com/test', assets: [] }, draftOnly: true, latest: { tag_name: 'v0.2.0' } });
+  await uploadAndPublish(api, retry, assets, 'Notes');
   assert.ok(api.calls.some((call) => call.endpoint.startsWith('/releases?')));
   assert.ok(!api.calls.some((call) => call.method === 'POST'));
   assert.equal(api.calls.at(-1).body.draft, false);
+  assert.equal(api.calls.at(-1).body.make_latest, 'false');
 });
 
 test('renamed uploads are rejected before publication', async () => {
@@ -165,8 +193,8 @@ test('v0.7.0 follows v0.6.0 and both source-marker names preserve retry identity
     assert.equal(releaseSource(commit, message, [source, commit]), commit);
     assert.equal(releaseSource(commit, message, [commit]), commit);
   }
-  const tags = [{ tag: 'v0.6.0', source: 'b'.repeat(40) }];
-  assert.equal(planRelease('0.7.0', tags, source).version, '0.7.0');
+  const tags = [{ tag: 'v0.6.0', source: earlier }];
+  assert.equal(planRelease('0.7.0', tags, source, descendsFromEarlier).version, '0.7.0');
   tags.push({ tag: 'v0.7.0', source });
   assert.equal(planRelease('0.7.0', tags, source).existing, true);
 });

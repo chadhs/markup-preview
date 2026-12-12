@@ -8,7 +8,7 @@ const sizeError = () => new Error('Markup Preview supports files up to 16 MiB.')
 
 async function readDocument(filePath) {
   assertLocalPath(filePath);
-  if (!documentFormat(filePath)) throw new Error('Choose an .org, .md, or .markdown file.');
+  if (!documentFormat(filePath)) throw new Error('Choose an .org, .md, .markdown, .adoc, or .asciidoc file.');
   const absolute = assertLocalPath(path.resolve(filePath));
   // A FIFO must not block before we can inspect its file descriptor.
   const handle = await fsp.open(absolute, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);

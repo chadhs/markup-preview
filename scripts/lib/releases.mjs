@@ -17,7 +17,7 @@ export function releaseSource(commit, message, parents) {
   const marker = /^(?:Org|Markup)-Preview-Source: ([a-f0-9]{40})$/m.exec(message)?.[1];
   return marker && parents.length === 1 && parents[0] === marker ? marker : commit;
 }
-export function planRelease(initial, tags, source) {
+export function planRelease(initial, tags, source, isAncestor) {
   parseVersion(initial);
   if (!/^[a-f0-9]{40}$/.test(source)) throw new Error('A full source commit SHA is required.');
   const stable = tags.filter(({ tag }) => /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(tag));
@@ -29,6 +29,12 @@ export function planRelease(initial, tags, source) {
     const latest = stable.at(-1);
     if (!latest) version = initial;
     else {
+      // The release tag identifies a version-stamping commit on a side
+      // branch. Compare the original main sources, including legacy tags.
+      if (!isAncestor(latest.source, source)) {
+        if (isAncestor(source, latest.source)) return { source, supersededBy: latest.tag };
+        throw new Error(`Release source diverged from ${latest.tag}.`);
+      }
       const [major, minor] = parseVersion(latest.tag.slice(1));
       version = `${major}.${minor + 1}.0`;
       parseVersion(version);
@@ -48,41 +54,45 @@ export async function stampVersion(directory, version) {
   await writeFile(packagePath, JSON.stringify(pkg, null, 2) + '\n');
   await writeFile(lockPath, JSON.stringify(lock, null, 2) + '\n');
 }
-export function assetNames(version) {
+function releaseManifest(version) {
   parseVersion(version);
-  return [
-    `markup-preview-${version}-arm64.dmg`, `markup-preview-${version}-arm64.zip`,
-    `markup-preview-${version}.AppImage`, `markup-preview-${version}.tar.gz`,
-    `markup-preview-${version}-win-x64-setup.exe`,
-    'SHA256SUMS-darwin-arm64.txt', 'SHA256SUMS-linux-x64.txt', 'SHA256SUMS-win32-x64.txt',
-  ];
+  const prefix = `markup-preview-${version}`;
+  const checksums = {
+    'SHA256SUMS-darwin-arm64.txt': [`${prefix}-arm64.dmg`, `${prefix}-arm64.zip`],
+    'SHA256SUMS-linux-x64.txt': [`${prefix}.AppImage`, `${prefix}.tar.gz`],
+    'SHA256SUMS-win32-x64.txt': [`${prefix}-win-x64-setup.exe`],
+  };
+  return { names: [...Object.values(checksums).flat(), ...Object.keys(checksums)], checksums };
 }
+export const assetNames = (version) => releaseManifest(version).names;
 export async function sha256(file) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest('hex');
 }
 export async function verifyAssets(directory, version) {
-  const expected = assetNames(version).sort();
+  const { names, checksums } = releaseManifest(version);
+  const expected = names.sort();
   const actual = (await readdir(directory)).sort();
   if (JSON.stringify(expected) !== JSON.stringify(actual)) throw new Error('Release must contain exactly the macOS, Linux, and Windows packages and their checksum files.');
-  const checksummed = new Set();
-  for (const name of expected.filter((name) => name.startsWith('SHA256SUMS-'))) {
-    const lines = (await readFile(path.join(directory, name), 'utf8')).trim().split('\n');
+  const digests = new Map();
+  for (const [name, packages] of Object.entries(checksums)) {
+    const lines = (await readFile(path.join(directory, name), 'utf8')).trimEnd().split(/\r?\n/);
     for (const line of lines) {
       const match = /^([a-f0-9]{64})  (.+)$/.exec(line);
-      if (!match || path.basename(match[2]) !== match[2] || !expected.includes(match[2]) || match[2].startsWith('SHA256SUMS-')) throw new Error('Invalid checksum entry.');
-      if (checksummed.has(match[2])) throw new Error('Duplicate checksum entry.');
-      if (await sha256(path.join(directory, match[2])) !== match[1]) throw new Error(`Checksum mismatch: ${match[2]}`);
-      checksummed.add(match[2]);
+      if (!match || !packages.includes(match[2])) throw new Error(`Invalid checksum entry in ${name}.`);
+      if (digests.has(match[2])) throw new Error(`Duplicate checksum entry in ${name}.`);
+      digests.set(match[2], match[1]);
     }
+    if (packages.some((file) => !digests.has(file))) throw new Error(`Missing checksum in ${name}.`);
   }
-  if (checksummed.size !== expected.filter((name) => !name.startsWith('SHA256SUMS-')).length) throw new Error('All packages need checksums.');
   return Promise.all(expected.map(async (name) => {
     const file = path.join(directory, name);
     const info = await stat(file);
     if (!info.isFile() || info.size === 0) throw new Error(`Empty or invalid release asset: ${name}`);
-    return { name, file, size: info.size, digest: `sha256:${await sha256(file)}` };
+    const digest = await sha256(file);
+    if (digests.has(name) && digests.get(name) !== digest) throw new Error(`Checksum mismatch: ${name}`);
+    return { name, file, size: info.size, digest: `sha256:${digest}` };
   }));
 }
 export function assertMainRelease(env) {
@@ -94,9 +104,11 @@ export function releaseNotes({ version, repository, source, changes = '' }) {
   parseVersion(version);
   const guide = `https://github.com/${repository}/blob/v${version}/README.org#install`;
   return [
-    'Markup Preview is a live reader for local Org-mode and Markdown files. Keep writing in your editor and the preview follows your saves. Downloaded releases need no Node.js, npm, or Emacs.',
+    'Markup Preview is a live reader for local Org-mode (.org), Markdown (.md, .markdown), and AsciiDoc (.adoc, .asciidoc) files. Keep writing in your editor and the preview follows your saves. Downloaded releases need no Node.js, npm, or Emacs.',
     '',
     'Includes document tabs, offline Mermaid diagrams, local and HTTP/HTTPS images, an outline, search, source view, themes, zoom, and Org and GitHub-style Markdown formatting. Local document links open in tabs, including heading targets. Hugo metadata displays from Org headers and Markdown YAML/TOML front matter, with a Draft badge only when true. Documents stay local. Remote images load automatically and contact their hosts without cookies, authentication, or document referrers. Embedded HTML and Babel blocks never execute. BSD-3-Clause, with the MIT-licensed Orga parser.',
+    '',
+    'AsciiDoc previews support sections, lists, admonitions, code blocks, tables, images, links, and Mermaid diagrams.',
     '',
     'Markup Preview v0.7.0 replaces the Org Preview name and keeps its original icon. This is a fresh application identity with default preferences. Remove the old app or Linux launcher manually after installing; existing settings are not migrated.',
     '',
@@ -105,7 +117,7 @@ export function releaseNotes({ version, repository, source, changes = '' }) {
     `1. Download \`markup-preview-${version}-arm64.dmg\` and \`SHA256SUMS-darwin-arm64.txt\` from Assets below. The ZIP is an alternative; GitHub's Source code archives are not installers.`,
     '2. Quit older copies. Open the DMG, drag Markup Preview.app into Applications, and eject the disk image.',
     '3. Launch the Applications copy. If macOS cannot verify the developer and you trust this repository, first try opening the app, then use System Settings → Privacy & Security → Open Anyway and confirm Open. These builds are ad-hoc signed for bundle integrity, but not Developer-ID-signed or notarized. Click Done on the initial alert, then approve this app specifically; no paid Apple Developer membership is needed to run it.',
-    '4. Click Open file, press ⌘O, drag in an Org or Markdown file, or use Finder → Open With → Markup Preview. Keep one installed copy.',
+    '4. Click Open file, press ⌘O, drag in an Org, Markdown, or AsciiDoc file, or use Finder → Open With → Markup Preview. Keep one installed copy.',
     '',
     '[Apple first-launch guidance](https://support.apple.com/en-us/102445). If the app is reported as damaged, re-download and verify its checksum; report the exact alert if it persists.',
     '',
@@ -132,13 +144,15 @@ export function releaseNotes({ version, repository, source, changes = '' }) {
     '',
     `Download \`markup-preview-${version}-win-x64-setup.exe\` and \`SHA256SUMS-win32-x64.txt\`. Compare the installer hash using PowerShell \`Get-FileHash .\\markup-preview-${version}-win-x64-setup.exe -Algorithm SHA256\` with the checksum file.`,
     '',
-    'Run the installer as your normal user, then open Markup Preview from Start. No Node.js, npm, or administrator access is needed. Use Open file, Ctrl+O, drag-and-drop, or Explorer → Open with. Choose default file handlers yourself in Windows Settings.',
+    'Run the installer as your normal user, then open Markup Preview from Start. No Node.js, npm, or administrator access is needed. Use Open file, Ctrl+O, drag-and-drop, or Explorer → Open with. The installer adds an Open with option for Org, Markdown, and AsciiDoc. Choose default file handlers yourself in Windows Settings.',
     '',
     'The Windows installer is unsigned. Windows may show SmartScreen or unknown-publisher warnings. Verify the download and only proceed if you trust this release; do not disable Windows security protections. Managed devices may require administrator approval.',
     '',
     `To update, quit the app and run the newer installer. To uninstall, use Settings → Apps → Installed apps → Markup Preview. Preferences and your documents are preserved. Native ARM64 builds are not supplied. See the [Windows installation guide](${guide}) for commands and details.`,
     '',
     '### Known limits',
+    '',
+    'The AsciiDoc reader supports a subset of the format. Includes, custom extensions, HTML passthrough, and publication layouts are unsupported.',
     '',
     'Up to 20 UTF-8 documents, 16 MiB per file and 64 MiB of source files total. Tabs do not persist after quitting. Network-share, device, and Windows drive-relative paths are unsupported. Images share limits of 100 references, 8 MiB per image, and 32 MiB per document; remote downloads allow five redirects and time out after 15 seconds. Failed images show placeholders. Mermaid rendering has input, output, and time limits; document configuration and remote assets are unsupported. Editing, full Emacs export parity, unsupported local file types, math, other diagram engines, Babel, Quick Look, Developer ID signing/notarization, and auto-updates remain outside scope. Intel Mac builds are not supplied.',
     '',

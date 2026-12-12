@@ -5,6 +5,15 @@ import path from 'node:path';
 import { planRelease, releaseSource, stampVersion, verifyAssets, assertMainRelease, releaseNotes, uploadAndPublish, findRelease } from './lib/releases.mjs';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+function isAncestor(ancestor, descendant) {
+  try {
+    git('merge-base', '--is-ancestor', ancestor, descendant);
+    return true;
+  } catch (error) {
+    if (error.status === 1) return false;
+    throw error;
+  }
+}
 const command = process.argv[2];
 if (command === 'stamp') {
   await stampVersion(process.cwd(), process.argv[3] || process.env.RELEASE_VERSION);
@@ -15,7 +24,7 @@ if (command === 'stamp') {
   if (git('rev-parse', 'HEAD') !== source) throw new Error('Checkout must match the triggering source commit.');
   // A merged-event fallback may arrive after main has advanced. Only release
   // the exact merged snapshot, and require it to be part of main's history.
-  git('merge-base', '--is-ancestor', source, 'origin/main');
+  if (!isAncestor(source, 'origin/main')) throw new Error('Release source must be part of main.');
   const repository = process.env.GITHUB_REPOSITORY;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository || '')) throw new Error('Invalid GitHub repository.');
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10' };
@@ -43,14 +52,18 @@ if (command === 'stamp') {
     return { tag, source: releaseSource(commit, git('show', '-s', '--format=%B', commit), parents) };
   });
   const initial = JSON.parse(await readFile('package.json', 'utf8')).version;
-  const plan = planRelease(initial, tags, source);
+  // Both jobs check freshly fetched tags. A later release may have overtaken
+  // this source since a failed build or a previous run of the planning job.
+  const plan = planRelease(initial, tags, source, isAncestor);
   if (command === 'plan') {
     const existing = plan.existing ? await findRelease(github, plan.tag) : null;
-    const output = { version: plan.version, source, published: String(Boolean(existing && !existing.draft)) };
+    const output = { version: plan.version ?? '', source, should_publish: String(!plan.supersededBy && (!existing || existing.draft)) };
+    if (plan.supersededBy) console.log(`Skipping source already superseded by ${plan.supersededBy}.`);
     if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, Object.entries(output).map(([key, value]) => `${key}=${value}\n`).join(''));
     console.log(JSON.stringify(output));
   } else if (command === 'publish') {
     assertMainRelease(process.env);
+    if (plan.supersededBy) throw new Error(`Release source was superseded by ${plan.supersededBy}.`);
     if (plan.version !== process.env.RELEASE_VERSION) throw new Error('Release version changed since planning; rerun the workflow.');
     const assets = await verifyAssets(path.resolve('release'), plan.version);
     let commit;

@@ -1,7 +1,7 @@
 {
   "name": "markup-preview",
   "version": "0.7.0",
-  "description": "A live Org-mode and Markdown file previewer for macOS, Linux, and Windows",
+  "description": "A live Org-mode, Markdown, and AsciiDoc previewer for macOS, Linux, and Windows",
   "author": "Chad Stovern",
   "license": "BSD-3-Clause",
   "repository": "github:chadhs/markup-preview",
@@ -67,6 +67,15 @@
           "name": "Markdown document",
           "role": "Viewer",
           "mimeType": "text/markdown"
+        },
+        {
+          "ext": [
+            "adoc",
+            "asciidoc"
+          ],
+          "name": "AsciiDoc document",
+          "role": "Viewer",
+          "mimeType": "text/asciidoc"
         }
       ]
     },
@@ -82,7 +91,7 @@
           "StartupWMClass": "markup-preview",
           "Name": "Markup Preview",
           "GenericName": "Markup document viewer",
-          "Keywords": "org-mode;Markdown;Emacs;notes;outline;plain text;",
+          "Keywords": "org-mode;Markdown;AsciiDoc;Emacs;notes;outline;plain text;",
           "Terminal": "false"
         }
       },
@@ -91,10 +100,10 @@
       "executableArgs": [],
       "mimeTypes": [
         "text/x-org",
-        "text/markdown",
-        "text/x-markdown"
+        "text/x-markdown",
+        "text/x-asciidoc"
       ],
-      "description": "Read Org and Markdown files and follow changes as you save",
+      "description": "Read Org, Markdown, and AsciiDoc files and follow changes as you save",
       "artifactName": "markup-preview-${version}.${ext}",
       "fileAssociations": [
         {
@@ -111,6 +120,15 @@
           "name": "Markdown document",
           "role": "Viewer",
           "mimeType": "text/markdown"
+        },
+        {
+          "ext": [
+            "adoc",
+            "asciidoc"
+          ],
+          "name": "AsciiDoc document",
+          "role": "Viewer",
+          "mimeType": "text/asciidoc"
         }
       ]
     },
@@ -130,22 +148,7 @@
         }
       ],
       "icon": "build/icon.ico",
-      "artifactName": "markup-preview-${version}-win-${arch}-setup.${ext}",
-      "fileAssociations": [
-        {
-          "ext": "org",
-          "name": "com.chadhs.markup-preview.org",
-          "description": "Org document"
-        },
-        {
-          "ext": [
-            "md",
-            "markdown"
-          ],
-          "name": "com.chadhs.markup-preview.markdown",
-          "description": "Markdown document"
-        }
-      ]
+      "artifactName": "markup-preview-${version}-win-${arch}-setup.${ext}"
     },
     "nsis": {
       "oneClick": true,
@@ -159,13 +162,14 @@
     }
   },
   "dependencies": {
-    "dompurify": "3.4.17",
+    "@asciidoctor/core": "4.4.0",
+    "dompurify": "3.5.1",
     "github-slugger": "2.0.0",
     "highlight.js": "11.12.0",
-    "mdast-util-from-markdown": "2.0.3",
+    "mdast-util-from-markdown": "2.1.0",
     "mdast-util-frontmatter": "2.0.1",
     "mdast-util-gfm": "3.1.0",
-    "mermaid": "11.17.2",
+    "mermaid": "12.4.1",
     "micromark-extension-frontmatter": "2.0.0",
     "micromark-extension-gfm": "3.0.0",
     "orga": "4.7.1",
@@ -173,15 +177,17 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.63.0",
+    "@playwright/test": "^1.66.0",
     "@resvg/resvg-js": "^2.6.2",
-    "electron": "^44.9.0",
-    "electron-builder": "^26.15.3",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "patch-package": "8.0.1",
-    "vite": "^8.2.2"
+    "vite": "^8.4.2"
   },
   "desktopName": "markup-preview.desktop",
   "overrides": {
+    "tar@7": "8.1.7",
+    "minimatch@9 || 10": "11.0.12",
     "text-kit": "4.5.1"
   }
 }

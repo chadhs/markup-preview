@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSessions, MAX_TABS, MAX_SESSION_BYTES } from '../electron/sessions.cjs';
 import { readDocument, watchDocument } from '../electron/documents.cjs';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm, symlink, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -61,6 +61,58 @@ test('sessions preserve all watchers, canonical identity, order and background r
   assert.deepEqual(stopped, ['/a.org']);
   sessions.close(b.id);
   assert.equal(sessions.snapshot().document, null);
+});
+
+test('tab reuse follows the current target of a watched symlink', async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'markup-preview-retarget-'));
+  const first = path.join(directory, 'first.md'), second = path.join(directory, 'second.md');
+  const alias = path.join(directory, 'current.md'), replacement = path.join(directory, 'new.md');
+  const { sessions, watchers } = setup({ read: readDocument, canonicalize: undefined });
+  t.after(async () => { sessions.dispose(); await rm(directory, { recursive: true, force: true }); });
+  await writeFile(first, 'First');
+  await writeFile(second, 'Second');
+  try { await symlink(first, alias); } catch (error) {
+    if (process.platform === 'win32' && ['EPERM', 'EACCES'].includes(error.code)) return t.skip('File symlinks require Windows privileges');
+    throw error;
+  }
+  await sessions.openMany([alias]);
+  const original = sessions.active().id;
+  await symlink(second, replacement);
+  await rename(replacement, alias);
+  watchers.get(alias).change(await readDocument(alias));
+  assert.equal(sessions.active().source, 'Second');
+  await sessions.openMany([first]);
+  assert.notEqual(sessions.active().id, original);
+  assert.equal(sessions.active().source, 'First');
+  await sessions.openMany([second]);
+  assert.equal(sessions.active().id, original);
+  assert.equal(sessions.snapshot().tabs.length, 2);
+});
+
+test('missing aliases cannot claim their former targets, and only watched paths wait for recovery', async () => {
+  let available = true;
+  const missing = Object.assign(new Error('missing'), { code: 'ENOENT' });
+  const { sessions, watchers } = setup({ canonicalize: async (file) => {
+    if (file !== 'alias') return file;
+    if (!available) throw missing;
+    return 'target';
+  } });
+  await sessions.openMany(['alias']);
+  available = false;
+  // Path resolution can fail before the polling watcher detects the removal.
+  await sessions.openMany(['target']);
+  assert.equal(sessions.active().path, 'target');
+  assert.equal(sessions.snapshot().tabs.length, 2);
+  watchers.get('alias').error(missing);
+  const failed = await sessions.openMany(['alias']);
+  assert.match(failed.openError, /File not found/);
+  assert.doesNotMatch(failed.openError, /waiting/i);
+  assert.match(failed.tabs[0].error, /Waiting for it to return/);
+  assert.equal(failed.activeId, failed.tabs[1].id);
+  available = true;
+  watchers.get('alias').change(document('alias'));
+  await sessions.openMany(['target']);
+  assert.equal(sessions.active().path, 'target', 'exact path wins when two watched paths converge');
 });
 
 test('a background error does not replace the active document and clears on recovery', async () => {

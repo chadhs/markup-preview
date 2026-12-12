@@ -45,6 +45,11 @@ test('reads Org and Markdown files and rejects invalid types, directories and ov
       assert.equal((await readDocument(markdown)).format, 'markdown');
     }
     assert.equal((await readDocument(file)).format, 'org');
+    for (const extension of ['ADOC', 'AsciiDoc']) {
+      const ascii = path.join(dir, `notes.${extension}`);
+      await writeFile(ascii, '= Hello 日本語');
+      assert.equal((await readDocument(ascii)).format, 'asciidoc');
+    }
     await mkdir(path.join(dir, 'folder.org'));
     await assert.rejects(readDocument(path.join(dir, 'folder.org')), /directory/);
     await writeFile(file, Buffer.alloc(MAX_BYTES + 1));
@@ -64,7 +69,7 @@ test('reads the full 16 MiB limit, including UTF-8 characters across read chunks
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-for (const extension of ['org', 'md', 'markdown']) test(`${extension}: watches normal saves, atomic replacements, deletion and recreation; stops cleanly`, async () => {
+for (const extension of ['org', 'md', 'markdown', 'adoc', 'asciidoc']) test(`${extension}: watches normal saves, atomic replacements, deletion and recreation; stops cleanly`, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'markup-preview-'));
   const file = path.join(dir, `notes.${extension}`);
   const changes = [], errors = [];

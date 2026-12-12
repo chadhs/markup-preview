@@ -46,7 +46,7 @@ export function initializeAppearance() {
   let preferences = readPreferences(localStorage);
   function apply() {
     const { theme, colorScheme } = resolveTheme(preferences, systemAppearance.matches);
-    document.documentElement.dataset.theme = theme;
+    if (document.documentElement.dataset.theme !== theme) document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = colorScheme;
     document.documentElement.dataset.headingFont = preferences.sansSerifHeadings ? 'sans-serif' : 'default';
     document.documentElement.dataset.contentWidth = preferences.contentWidth;

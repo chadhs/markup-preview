@@ -20,7 +20,7 @@ export async function checkRemoteImages(window, directory, prefix) {
         format === 'org' ? `#+title: ${title}` : `# ${title}`,
         image('./remote-local.png', 'Local image'),
         image(imageUrl),
-        image(`${fixture.origin}/safe.svg`, 'Remote SVG'),
+        image(`${fixture.origin}/safe.svg#view`, 'Remote SVG'),
         image(`${fixture.origin}/redirect.png`, 'Redirected image'),
         image(`${fixture.origin}/missing.png`),
         image(`${fixture.origin}/invalid.png`),
@@ -36,6 +36,7 @@ export async function checkRemoteImages(window, directory, prefix) {
       await expect(window.locator('#document-title')).toHaveText(title);
       await expect(window.locator('.image-preview[data-loaded="true"]')).toHaveCount(5);
       await expect(window.locator('.image-preview[data-loaded="false"]')).toHaveCount(2);
+      await expect(window.locator('[data-image-id="2"] img')).toHaveAttribute('src', /^data:image\/svg\+xml;base64,.*#view$/);
       await expect(window.locator('[data-image-id="4"]')).toContainText('HTTP 404');
       await expect(window.locator('[data-image-id="5"]')).toContainText('invalid image');
       expect(await window.locator('#content img').evaluateAll((images) => images.every((image) => image.src.startsWith('data:image/') && image.naturalWidth > 0))).toBe(true);

@@ -2,26 +2,39 @@ import GithubSlugger from 'github-slugger';
 import { analyzeDocument, plainText, externalUrl, remoteImageUrl } from './document-analysis.js';
 import { escapeHtml as e } from './html.js';
 import { createCodeHighlighter } from './highlight.js';
+import { MAX_TREE_NODES } from './processing-limits.js';
 
 export function renderMarkdown(source, fallbackTitle = 'Untitled') {
-  const analysis = analyzeDocument({ source, format: 'markdown' });
+  return renderTree(source, fallbackTitle, analyzeDocument({ source, format: 'markdown' }));
+}
+
+// Markdown and AsciiDoc share the same block, inline and resource representation.
+export function renderTree(source, fallbackTitle, analysis) {
   const { tree, nodes, definitions, images, diagrams, links, metadata } = analysis;
   const slugger = new GithubSlugger(), ids = new WeakMap(), anchors = Object.create(null), outline = [];
   const footnotes = new Map(), references = new Map();
   const first = tree.children.find((node) => !['definition', 'footnoteDefinition', 'yaml', 'toml'].includes(node.type));
-  const promoted = first?.type === 'heading' && first.depth === 1 && (!metadata.title || plainText(first) === metadata.title) ? first : null;
+  // An anchored AsciiDoc section is never the document header.
+  const leading = first?.type === 'heading' && first.depth === 1 && first.anchor === undefined ? first : null;
+  const headingText = leading ? plainText(leading) : '';
+  const promoted = !metadata.title || headingText === metadata.title ? leading : null;
+  const title = metadata.title || headingText.trim() || fallbackTitle;
   function index(node) {
     if (node.type === 'heading') {
-      const label = plainText(node), slug = slugger.slug(label);
-      const id = node === promoted ? 'document-title' : `md-heading-${slug}`;
-      ids.set(node, id); anchors[slug] = id;
-      outline.push({ id, label, level: node.depth, todo: '' });
+      const label = plainText(node), slug = slugger.slug(node.anchor ?? label);
+      const prefix = node.anchor === undefined ? 'md-heading-' : 'adoc-heading-';
+      const id = node === promoted ? 'document-title' : prefix + slug;
+      ids.set(node, id);
+      // Keep the exact AsciiDoc fragment for lookups, but use a unique slug in the DOM.
+      anchors[node.anchor ?? slug] ??= id;
+      outline.push({ id, label: node === promoted ? title : label, level: node.depth, todo: '' });
     }
     if (node.type === 'footnoteDefinition' && !footnotes.has(node.identifier)) footnotes.set(node.identifier, node);
     for (const child of node.children || []) index(child);
   }
   index(tree);
   const highlight = createCodeHighlighter();
+  let remainingCells = MAX_TREE_NODES;
   const children = (node) => (node.children || []).map(render).join('');
   function listItem(node, tight) {
     let body = node.children.map((child) => tight && child.type === 'paragraph' ? children(child) : render(child)).join('');
@@ -35,7 +48,7 @@ export function renderMarkdown(source, fallbackTitle = 'Untitled') {
     const definition = definitions.get(node.identifier);
     const target = node.url ?? definition?.url;
     const label = children(node);
-    const local = nodes.get(node).link;
+    const local = nodes.get(node)?.link;
     if (local) return `<a href="#" data-document-link="${local.id}">${label}</a>`;
     if (externalUrl(target || '')) return `<a href="${e(target)}" rel="noreferrer">${label}</a>`;
     if (target?.startsWith('#')) {
@@ -59,25 +72,46 @@ export function renderMarkdown(source, fallbackTitle = 'Untitled') {
       case 'break': return '<br>';
       case 'thematicBreak': return '<hr>';
       case 'blockquote': return `<blockquote>${children(node)}</blockquote>`;
-      case 'list': return `<${node.ordered ? 'ol' : 'ul'}${node.ordered ? ` start="${node.start ?? 1}"` : ''}>${node.children.map((item) => listItem(item, !node.spread)).join('')}</${node.ordered ? 'ol' : 'ul'}>`;
+      case 'admonition':
+        return `<div class="admonition" role="note" data-kind="${e(node.kind)}"><strong>${e(node.kind)}</strong><div>${children(node)}</div></div>`;
+      case 'descriptionList': return `<dl>${children(node)}</dl>`;
+      case 'descriptionTerm': return `<dt>${children(node)}</dt>`;
+      case 'descriptionDetails': return `<dd>${children(node)}</dd>`;
+      case 'list': {
+        const tight = !node.spread && !node.children.some((item) => item.spread);
+        const tag = node.ordered ? 'ol' : 'ul';
+        return `<${tag}${node.ordered ? ` start="${e(node.start ?? 1)}"` : ''}>${node.children.map((item) => listItem(item, tight)).join('')}</${tag}>`;
+      }
       case 'listItem': return listItem(node, false);
       case 'link': case 'linkReference': return renderLink(node);
       case 'image': case 'imageReference': {
-        const image = nodes.get(node).image;
+        const image = nodes.get(node)?.image;
         if (image) return `<span class="image-preview" data-image-id="${image.id}" data-image-start="${image.start}"><span class="image-placeholder">Loading image: ${e(image.label)}</span></span>`;
         const target = node.url ?? definitions.get(node.identifier)?.url;
         if (externalUrl(target || '') && !remoteImageUrl(target)) return `<a href="${e(target)}" rel="noreferrer">${e(node.alt || target)}</a>`;
         return `<span class="image-placeholder">Image unavailable or limit reached: ${e(node.alt || target || '')}</span>`;
       }
       case 'code': {
-        const diagram = nodes.get(node).diagram;
+        const diagram = nodes.get(node)?.diagram;
         if (diagram && !diagram.error) return `<figure class="code-block diagram" data-diagram-id="${diagram.id}"><figcaption>mermaid</figcaption><div class="diagram-output" role="status">Rendering diagram…</div><details open><summary>Show source</summary><pre><code>${e(node.value)}</code></pre></details></figure>`;
         const label = diagram?.error ? `mermaid · ${diagram.error}` : node.lang || 'source';
         return `<figure class="code-block"><figcaption>${e(label)}</figcaption><pre><code>${diagram ? e(node.value) : highlight(node.value, node.lang || '') ?? e(node.value)}</code></pre></figure>`;
       }
       case 'table': {
-        const row = (item, tag) => `<tr>${item.children.map((cell, i) => `<${tag}${node.align[i] ? ` class="align-${node.align[i]}"` : ''}>${children(cell)}</${tag}>`).join('')}</tr>`;
-        return `<div class="table-wrap"><table><thead>${row(node.children[0], 'th')}</thead><tbody>${node.children.slice(1).map((item) => row(item, 'td')).join('')}</tbody></table></div>`;
+        // GFM pads short rows and drops excess cells. Bound the expanded grid
+        // before a wide header can multiply many short rows into a huge table.
+        if (!node.children.length) return '';
+        const columns = node.align?.length ? node.align : node.children[0].children.map(() => null);
+        remainingCells -= node.children.length * columns.length;
+        if (remainingCells < 0) throw new Error('Document exceeds the 250,000-cell table limit');
+        const row = (item, tag) => `<tr>${columns.map((align, i) => {
+          const cell = item.children[i];
+          return `<${tag}${align ? ` class="align-${e(align)}"` : ''}>${cell ? children(cell) : ''}</${tag}>`;
+        }).join('')}</tr>`;
+        const hasHeader = node.hasHeader !== false;
+        const header = hasHeader ? `<thead>${row(node.children[0], 'th')}</thead>` : '';
+        const body = hasHeader ? node.children.slice(1) : node.children;
+        return `<div class="table-wrap"><table>${header}<tbody>${body.map((item) => row(item, 'td')).join('')}</tbody></table></div>`;
       }
       case 'footnoteReference': {
         if (!footnotes.has(node.identifier)) return e(source.slice(node.position.start.offset, node.position.end.offset));
@@ -90,13 +124,16 @@ export function renderMarkdown(source, fallbackTitle = 'Untitled') {
       default: return e(source.slice(node.position?.start.offset, node.position?.end.offset));
     }
   }
+  // Render the promoted heading first so its footnotes keep their original order.
+  const titleHtml = promoted?.children.some((child) => child.type !== 'text') ? children(promoted) : '';
+  const titleLabel = titleHtml && !headingText.trim() ? title : '';
   let html = render(tree);
   const notes = [];
   // Render note bodies before backlinks so repeated references are all included.
   for (const [identifier, reference] of references) notes.push({ reference, body: children(footnotes.get(identifier)) });
   if (notes.length) html += `<section class="footnotes" aria-label="Footnotes"><hr><ol>${notes.map(({ reference, body }) => `<li id="md-footnote-${reference.number}">${body} ${Array.from({ length: reference.count }, (_, i) => `<a href="#md-footnote-ref-${reference.number}-${i + 1}" aria-label="Back to reference ${reference.number}.${i + 1}">↩</a>`).join(' ')}</li>`).join('')}</ol></section>`;
   return { html, outline, images, diagrams, links, anchors,
-    title: metadata.title || (promoted ? plainText(promoted) : fallbackTitle), subtitle: '', author: metadata.author,
+    title, titleHtml, titleLabel, subtitle: '', author: metadata.author,
     date: metadata.date, tags: metadata.tags, draft: metadata.draft, metadataWarning: metadata.warning || '',
     words: source.trim() ? source.trim().split(/\s+/).length : 0, lines: source.split('\n').length };
 }

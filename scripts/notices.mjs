@@ -19,6 +19,10 @@ async function visit(name, from = process.cwd()) {
   const license = files.find((file) => /^license(?:\.(?:md|org|txt))?$/i.test(file));
   let licenseText;
   if (license) licenseText = await readFile(path.join(directory, license), 'utf8');
+  // The npm tarball omits the MIT license. Use LICENSE from upstream tag v4.4.0.
+  else if (name === '@asciidoctor/core' && pkg.version === '4.4.0') {
+    licenseText = await readFile(new URL('licenses/asciidoctor-core-4.4.0.txt', import.meta.url), 'utf8');
+  }
   else {
     const readme = files.find((file) => /^readme\.md$/i.test(file));
     const text = readme ? await readFile(path.join(directory, readme), 'utf8') : '';

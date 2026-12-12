@@ -14,6 +14,15 @@ document.documentElement.dataset.platform = window.markupPreview.platform;
 initializeAppearance();
 
 const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+const sanitize = (html) => DOMPurify.sanitize(html, {
+  USE_PROFILES: { html: true }, FORBID_TAGS: ['style', 'img', 'video', 'audio', 'iframe', 'form'], FORBID_ATTR: ['style'],
+});
+const formats = {
+  org: { label: 'Org mode', mode: 'ORG', icon: 'org' },
+  markdown: { label: 'Markdown', mode: 'MARKDOWN', icon: 'md' },
+  asciidoc: { label: 'AsciiDoc', mode: 'ASCIIDOC', icon: 'adoc' },
+};
 const api = window.markupPreview;
 const renderer = createDocumentRenderer();
 $('.version').textContent = appVersion;
@@ -32,7 +41,8 @@ for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
   document.addEventListener(event, () => { interactionRevision++; }, { capture: true, passive: true });
 }
 let scrollPositions = { preview: 0, source: 0 };
-const error = (message) => { $('#error').textContent = message; $('#error').hidden = false; $('#status').textContent = 'Preview paused'; };
+let previewMounted = false;
+const error = (message) => { $('#error').textContent = message; $('#error').hidden = false; };
 const run = (promise) => promise?.catch((reason) => error(reason.message));
 
 const views = new Map();
@@ -41,11 +51,15 @@ let activeTabId = null;
 let sessionSequence = -1;
 let sessionOpenError = '';
 const newView = () => ({ sourceMode: false, scroll: { preview: 0, source: 0 }, search: { query: '', active: -1 }, searchOpen: false });
+function rememberScroll() {
+  // A pending tab has a short placeholder. Its scrollTop is not a reading position.
+  if (sourceMode || previewMounted) scrollPositions[sourceMode ? 'source' : 'preview'] = $('#reader').scrollTop;
+}
 function saveView() {
   if (!current) return;
-  scrollPositions[sourceMode ? 'source' : 'preview'] = $('#reader').scrollTop;
+  rememberScroll();
   const search = finder.snapshot(), previous = views.get(current.id)?.search;
-  if (!currentParsed && previous?.query === $('#search').value) search.active = previous.active;
+  if (!sourceMode && !previewMounted && previous?.query === $('#search').value) search.active = previous.active;
   search.query = $('#search').value;
   views.set(current.id, { sourceMode, scroll: { ...scrollPositions }, search, searchOpen: !$('#search-bar').hidden });
 }
@@ -105,6 +119,7 @@ async function acceptSession(state) {
   tabs = state.tabs;
   activeTabId = state.activeId;
   renderTabs(state.activeId);
+  for (const selector of ['#source-tab', '#find-button', '#toggle-outline', '#file-info']) $(selector).disabled = !activeTabId;
   sessionOpenError = state.openError;
   if (state.navigation) pendingNavigation = state.navigation;
   else if (pendingNavigation?.documentId !== state.activeId) pendingNavigation = null;
@@ -113,12 +128,13 @@ async function acceptSession(state) {
     if (state.document) navigationError = await acceptDocument(state.document);
     else {
       saveView(); renderer.cancel(); current = undefined; currentParsed = undefined; renderError = ''; renderRevision++; observer?.disconnect(); finder.clear();
-      activeDiagrams = [];
+      activeDiagrams = []; previewMounted = false;
+      $('#document-title').replaceChildren();
       $('#content').replaceChildren(); $('#source').textContent = '';
       $('#empty-state').hidden = false; $('#document').hidden = true; $('#source').hidden = true;
       $('#sidebar').hidden = true; $('.page-top').hidden = true;
       $('#search-bar').hidden = true; $('#stats').textContent = '';
-      $('#status').textContent = 'Open an Org or Markdown file to begin.';
+      $('#status').textContent = 'Open a document to begin.';
       $('#reader').removeAttribute('aria-labelledby');
     }
   }
@@ -129,10 +145,10 @@ async function acceptSession(state) {
   navigationError ||= applyNavigation();
   const activeError = tabs.find((tab) => tab.id === activeTabId)?.error;
   for (const id of views.keys()) if (!tabs.some((tab) => tab.id === id)) views.delete(id);
-  for (const selector of ['#preview-tab', '#source-tab', '#find-button', '#toggle-outline', '#file-info']) $(selector).disabled = !activeTabId;
   $('#toggle-content-width').disabled = !activeTabId || sourceMode;
   $('#preview-tab').disabled = !currentParsed;
   $('#error').hidden = !(activeError || sessionOpenError || navigationError || renderError);
+  if (activeError || renderError) $('#status').textContent = 'Preview paused';
   if (activeError || sessionOpenError || navigationError || renderError) error(sessionOpenError || activeError || navigationError || renderError);
 }
 
@@ -151,7 +167,7 @@ function applyNavigation() {
 
 function setView(source) {
   if (!current) return;
-  scrollPositions[sourceMode ? 'source' : 'preview'] = $('#reader').scrollTop;
+  rememberScroll();
   source = source || !currentParsed;
   sourceMode = source;
   $('#document').hidden = source;
@@ -159,7 +175,7 @@ function setView(source) {
   $('#preview-tab').setAttribute('aria-pressed', String(!source));
   $('#source-tab').setAttribute('aria-pressed', String(source));
   $('#toggle-content-width').disabled = source;
-  $('#mode-label').textContent = `${current.format === 'markdown' ? 'MARKDOWN' : 'ORG'} ${source ? 'SOURCE · READ ONLY' : 'DOCUMENT'}`;
+  $('#mode-label').textContent = `${formats[current.format].mode} ${source ? 'SOURCE · READ ONLY' : 'DOCUMENT'}`;
   $('#reader').scrollTop = scrollPositions[source ? 'source' : 'preview'];
   if ($('#search').value) finder.search($('#search').value, true, true, false);
 }
@@ -182,12 +198,14 @@ async function acceptDocument(doc) {
   // Keep this file's preview and geometry while a save is processing. A tab
   // switch must clear it immediately so another file's content is never shown.
   if (changedFile) {
+    previewMounted = false;
     finder.clear();
     $('#content').replaceChildren(); $('#outline').replaceChildren();
     $('#metadata').replaceChildren(); $('#subtitle').textContent = '';
     $('#subtitle').hidden = true; $('#heading-count').textContent = '0';
     $('#stats').textContent = '';
     $('#document-title').textContent = doc.name;
+    $('#document-title').removeAttribute('aria-label');
   }
   for (const button of $$('#outline button')) button.disabled = true;
   current = doc;
@@ -200,16 +218,21 @@ async function acceptDocument(doc) {
   $('#preview-tab').setAttribute('aria-pressed', String(!sourceMode));
   $('#source-tab').setAttribute('aria-pressed', String(sourceMode));
   $('#toggle-content-width').disabled = sourceMode;
-  $('#mode-label').textContent = `${doc.format === 'markdown' ? 'MARKDOWN' : 'ORG'} ${sourceMode ? 'SOURCE · READ ONLY' : 'DOCUMENT'}`;
+  const format = formats[doc.format];
+  $('#mode-label').textContent = `${format.mode} ${sourceMode ? 'SOURCE · READ ONLY' : 'DOCUMENT'}`;
   $('#search-bar').hidden = !view.searchOpen;
   $('#search').value = view.search.query;
   $('#error').hidden = true;
   $('#filename').textContent = doc.name;
-  $('.file-icon').textContent = doc.format === 'markdown' ? 'md' : 'org';
-  $('#format-label').textContent = doc.format === 'markdown' ? 'Markdown' : 'Org mode';
+  $('.file-icon').textContent = format.icon;
+  $('#format-label').textContent = format.label;
   $('#breadcrumb').textContent = doc.path;
   $('#file-info').title = `Reveal ${doc.path}`;
   $('#source').textContent = doc.source;
+  if (sourceMode) {
+    $('#reader').scrollTop = scrollPositions.source;
+    finder.restore(view.search);
+  }
   $('#preview-tab').disabled = true;
   $('#status').textContent = 'Rendering…';
   // Let the status paint before parsing a larger document.
@@ -218,14 +241,20 @@ async function acceptDocument(doc) {
   try {
     const parsed = await renderer.render(doc);
     if (revision !== renderRevision) return;
-    const visibleTop = $('#reader').scrollTop;
+    const visibleTop = sourceMode || previewMounted ? $('#reader').scrollTop : scrollPositions.preview;
     currentParsed = parsed;
     $('#preview-tab').disabled = false;
-    $('#document-title').textContent = parsed.title;
+    const title = $('#document-title');
+    if (parsed.titleHtml) title.innerHTML = sanitize(parsed.titleHtml);
+    else title.textContent = parsed.title;
+    if (parsed.titleLabel) title.setAttribute('aria-label', parsed.titleLabel);
+    else title.removeAttribute('aria-label');
     $('#subtitle').textContent = parsed.subtitle;
     $('#subtitle').hidden = !parsed.subtitle;
     showMetadata($('#metadata'), parsed);
-    $('#content').innerHTML = DOMPurify.sanitize(parsed.html, { USE_PROFILES: { html: true }, FORBID_TAGS: ['style', 'img', 'video', 'audio', 'iframe', 'form'], FORBID_ATTR: ['style'] });
+    $('#content').innerHTML = sanitize(parsed.html);
+    for (const box of $$('#content input[data-mixed]')) box.indeterminate = true;
+    previewMounted = true;
     activeDiagrams = parsed.diagrams;
     $('#heading-count').textContent = parsed.outline.length;
     const outline = document.createDocumentFragment();
@@ -246,11 +275,15 @@ async function acceptDocument(doc) {
     $('#outline').replaceChildren(outline);
     if (!parsed.outline.length) $('#outline').textContent = 'No headings in this file.';
     $('#stats').textContent = `${parsed.words.toLocaleString()} words  ·  ${parsed.lines.toLocaleString()} lines`;
-    $('#status').replaceChildren();
-    const dot = document.createElement('span');
-    dot.className = 'live-dot';
-    $('#status').append(dot, document.createTextNode(`Live · updated ${new Date(doc.modified).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`));
-    if (interaction === interactionRevision) {
+    if (tabs.find((tab) => tab.id === doc.id)?.error) $('#status').textContent = 'Preview paused';
+    else {
+      const dot = document.createElement('span');
+      dot.className = 'live-dot';
+      $('#status').replaceChildren(dot, `Live · updated ${new Date(doc.modified).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+    }
+    if (sourceMode) {
+      $('#reader').scrollTop = visibleTop;
+    } else if (interaction === interactionRevision) {
       $('#reader').scrollTop = top;
       finder.restore(view.search);
     } else {
@@ -269,19 +302,19 @@ async function acceptDocument(doc) {
     }, { root: $('#reader'), rootMargin: '-5% 0px -65% 0px' });
     $$('#content [data-level]').forEach((heading) => observer.observe(heading));
     const layoutChanged = () => {
-      if (interaction === interactionRevision && revision === renderRevision) $('#reader').scrollTop = top;
-      if ($('#search').value) finder.search($('#search').value, true, true, false);
+      if (!sourceMode && interaction === interactionRevision && revision === renderRevision) $('#reader').scrollTop = top;
     };
     refreshDiagrams(layoutChanged);
-    void loadImages($('#content'), parsed.images, doc.path, (file, reference) => api.image(file, reference, doc.revision), () => revision === renderRevision, layoutChanged);
+    void loadImages($('#document'), parsed.images, doc.path, (file, reference) => api.image(file, reference, doc.revision), () => revision === renderRevision, layoutChanged);
     return applyNavigation();
   } catch (reason) {
     if (revision !== renderRevision) return;
-    currentParsed = undefined; activeDiagrams = [];
+    currentParsed = undefined; activeDiagrams = []; previewMounted = false;
     $('#content').replaceChildren(); $('#outline').replaceChildren();
     $('#preview-tab').disabled = true;
     renderError = `Could not render this file: ${reason.message}. Showing the original source.`;
     setView(true);
+    $('#status').textContent = 'Preview paused';
     error(renderError);
   }
 }
@@ -289,8 +322,7 @@ function refreshDiagrams(onChange) {
   const top = $('#reader').scrollTop;
   const interaction = interactionRevision;
   const layoutChanged = typeof onChange === 'function' ? onChange : () => {
-    if (interaction === interactionRevision) $('#reader').scrollTop = top;
-    if ($('#search').value) finder.search($('#search').value, true, true, false);
+    if (!sourceMode && interaction === interactionRevision) $('#reader').scrollTop = top;
   };
   const generation = ++diagramRevision;
   const revision = renderRevision;
@@ -301,16 +333,15 @@ function refreshDiagrams(onChange) {
 }
 new MutationObserver(refreshDiagrams).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 $('#content').addEventListener('toggle', () => {
-  if ($('#search').value) finder.search($('#search').value, true, true, false);
+  if (!sourceMode && $('#search').value) finder.search($('#search').value, true, true, false);
 }, true);
-const $$ = (selector) => [...document.querySelectorAll(selector)];
 $('#open').addEventListener('click', () => run(api.open()));
 $('#empty-open').addEventListener('click', () => run(api.open()));
 $('#file-info').addEventListener('click', () => run(api.reveal()));
 $('#preview-tab').addEventListener('click', () => setView(false));
 $('#source-tab').addEventListener('click', () => setView(true));
 $('#toggle-outline').addEventListener('click', () => { $('#sidebar').hidden = !$('#sidebar').hidden; });
-$('#content').addEventListener('click', (event) => {
+$('#document').addEventListener('click', (event) => {
   const link = event.target.closest('a');
   if (!link) return;
   event.preventDefault();

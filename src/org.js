@@ -21,22 +21,28 @@ export function renderOrg(source, fallbackTitle = 'Untitled') {
   const text = (node) => node.type === 'text' ? node.value : (node.children || []).map(text).join('');
   const anchor = (value) => `org-${String(value).trim().toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-|-$/g, '') || 'section'}`;
   const ids = new WeakMap();
+  const headings = [];
+  function allocateId(value) {
+    const base = anchor(value);
+    let id = base;
+    let suffix = nextSuffix.get(base) ?? 2;
+    while (used.has(id)) id = `${base}-${suffix++}`;
+    nextSuffix.set(base, suffix);
+    used.add(id);
+    return id;
+  }
   function index(node) {
     if (node.type === 'section') {
       const heading = node.children.find((child) => child.type === 'headline');
       if (heading) {
-        const label = text(heading).trim();
-        const base = anchor(node.properties?.custom_id || label);
-        let id = base;
-        let suffix = nextSuffix.get(base) ?? 2;
-        while (used.has(id)) id = `${base}-${suffix++}`;
-        nextSuffix.set(base, suffix);
-        used.add(id);
-        ids.set(heading, id);
-        anchors[id] = id;
-        if (node.properties?.custom_id) anchors[node.properties.custom_id] ??= id;
-        anchors[id.slice(4)] = id;
-        outline.push({ id, label, level: heading.level, todo: heading.keyword || '' });
+        headings.push(heading);
+        // Reserve explicit targets before any generated heading can claim one.
+        const customId = node.properties?.custom_id;
+        if (customId) {
+          const id = allocateId(customId);
+          ids.set(heading, id);
+          anchors[customId] ??= id;
+        }
       }
     }
     const siblings = node.children || [];
@@ -66,6 +72,14 @@ export function renderOrg(source, fallbackTitle = 'Untitled') {
     (node.children || []).forEach(index);
   }
   index(tree);
+  for (const heading of headings) {
+    const label = text(heading).trim();
+    const id = ids.get(heading) ?? allocateId(label);
+    ids.set(heading, id);
+    anchors[id] ??= id;
+    anchors[id.slice(4)] ??= id;
+    outline.push({ id, label, level: heading.level, todo: heading.keyword || '' });
+  }
   const children = (node) => (node.children || []).map(render).join('');
   function render(node) {
     if (ignored.has(node.type)) return '';
@@ -98,7 +112,9 @@ export function renderOrg(source, fallbackTitle = 'Untitled') {
         const value = node.path?.protocol === 'mailto' ? `mailto:${pathValue}` : pathValue;
         const label = children(node) || escapeHtml(value);
         if (node.path?.protocol === 'internal') {
-          const target = value.startsWith('#') ? anchor(value.slice(1)) : outline.find((item) => item.label === value.replace(/^\*/, ''))?.id;
+          const target = value.startsWith('#')
+            ? anchors[value.slice(1)] ?? anchors[anchor(value.slice(1))]
+            : outline.find((item) => item.label === value.replace(/^\*/, ''))?.id;
           return target ? `<a href="#${escapeHtml(target)}">${label}</a>` : `<span class="unresolved" title="Unresolved Org link">${label}</span>`;
         }
         if (/^https?:\/\//i.test(value) || /^mailto:/i.test(value)) return `<a href="${escapeHtml(value)}" rel="noreferrer">${label}</a>`;
@@ -112,16 +128,19 @@ export function renderOrg(source, fallbackTitle = 'Untitled') {
             const ordered = child.children.find((item) => item.type === 'list.item.bullet')?.ordered ?? node.ordered;
             const tag = ordered ? 'ol' : 'ul';
             if (groups.at(-1)?.tag !== tag) groups.push({ tag, items: [] });
-            groups.at(-1).items.push(`<li>${children(child)}</li>`);
+            groups.at(-1).items.push(children(child));
           } else if (child.type === 'list' && groups.length) {
             // Nested lists belong inside the preceding item.
             const items = groups.at(-1).items;
-            items[items.length - 1] = items.at(-1).replace(/<\/li>$/, `${render(child)}</li>`);
+            items[items.length - 1] += render(child);
           }
         }
-        return groups.map(({ tag, items }) => `<${tag}>${items.join('')}</${tag}>`).join('');
+        return groups.map(({ tag, items }) => `<${tag}><li>${items.join('</li><li>')}</li></${tag}>`).join('');
       }
-      case 'list.item.checkbox': return `<input type="checkbox" disabled ${node.checked === true ? 'checked' : ''} aria-label="${node.checked === true ? 'Complete' : 'Incomplete'}"> `;
+      case 'list.item.checkbox':
+        // Orga reports both [-] and [X] as checked. The reader sets indeterminate on mount.
+        if (raw(node) === '[-]') return '<input type="checkbox" disabled data-mixed aria-label="Partially complete"> ';
+        return `<input type="checkbox" disabled ${node.checked === true ? 'checked' : ''} aria-label="${node.checked === true ? 'Complete' : 'Incomplete'}"> `;
       case 'table': {
         const rows = node.children.filter((child) => child.type === 'table.row');
         const hasHeader = node.children.findIndex((child) => child.type === 'table.hr') === 1;

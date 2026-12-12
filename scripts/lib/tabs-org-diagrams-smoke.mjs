@@ -70,6 +70,23 @@ export async function checkTabsAndOrgDiagrams(app, window, directory, prefix) {
   await expect(window.locator('.diagram pre').first()).toBeVisible();
   await expect(window.locator('.diagram pre').first()).toContainText('A[Draft]');
   expect(await window.locator('.diagram-output img').evaluateAll((images) => images.every((image) => image.naturalWidth > 0))).toBe(true);
+  // Width changes should reflow the mounted diagrams without scheduling new
+  // Mermaid layouts via the theme observer.
+  expect(await window.evaluate(async () => {
+    const images = [...document.querySelectorAll('.diagram-output img')];
+    const toggle = document.querySelector('#toggle-content-width');
+    const root = document.documentElement, width = root.dataset.contentWidth;
+    let themeChanges = 0;
+    const observer = new MutationObserver((records) => { themeChanges += records.length; });
+    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+    toggle.click();
+    await new Promise(requestAnimationFrame);
+    const changed = root.dataset.contentWidth !== width;
+    toggle.click();
+    await new Promise(requestAnimationFrame);
+    observer.disconnect();
+    return { changed, restored: root.dataset.contentWidth === width, themeChanges, retained: images.every((image) => image.isConnected) };
+  })).toEqual({ changed: true, restored: true, themeChanges: 0, retained: true });
   await mkdir('test-results', { recursive: true });
   for (const theme of ['light', 'dark', 'solarized-light', 'solarized-dark']) {
     const previousTheme = await window.locator('html').getAttribute('data-theme');

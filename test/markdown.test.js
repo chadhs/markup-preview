@@ -7,6 +7,7 @@ import { documentResource } from '../electron/resource-index.cjs';
 test('Markdown promotes only an opening H1 and keeps all headings addressable', () => {
   const parsed = renderMarkdown('[ref]: https://example.com\n\n# *Hello* 日本語\n\n## Café!\n## Café!\n\n[Top](#hello-日本語) [Second](#café-1)');
   assert.equal(parsed.title, 'Hello 日本語');
+  assert.equal(parsed.titleHtml, '<em>Hello</em> 日本語');
   assert.deepEqual(parsed.outline.map((heading) => heading.id), ['document-title', 'md-heading-café', 'md-heading-café-1']);
   assert.doesNotMatch(parsed.html, /<h1|<em>Hello/);
   assert.match(parsed.html, /href="#document-title"/);
@@ -17,6 +18,46 @@ test('Markdown promotes only an opening H1 and keeps all headings addressable', 
   assert.equal(renderMarkdown('').words, 0);
   assert.match(renderMarkdown('- [x] Done\n- [ ] Later').html, /aria-label="Complete"> Done<\/li>/);
   assert.match(renderMarkdown('- [x] Done\n\n- [ ] Later').html, /<p><input[^>]+> Done<\/p>/);
+});
+
+test('promoted titles keep interactive content and count title footnotes before body notes', () => {
+  const source = '# [Rich](other.md) *title*[^a] <img>\n\nBody[^b].\n\n[^a]: Title note.\n[^b]: Body note.';
+  const parsed = renderMarkdown(source);
+  assert.match(parsed.titleHtml, /data-document-link="0">Rich<\/a> <em>title<\/em>/);
+  assert.equal(parsed.links[0].target, 'other.md');
+  assert.match(parsed.titleHtml, /href="#md-footnote-1"/);
+  assert.match(parsed.titleHtml, /&lt;img&gt;/);
+  assert.doesNotMatch(parsed.html, /Rich|<em>title/);
+  assert.match(parsed.html, /href="#md-footnote-2"/);
+  assert.match(parsed.html, /id="md-footnote-1"><p>Title note\.<\/p>.*href="#md-footnote-ref-1-1"/);
+  assert.match(parsed.html, /id="md-footnote-2"><p>Body note\.<\/p>/);
+});
+
+test('image-only titles retain the image and provide a readable fallback', () => {
+  const parsed = renderMarkdown('# ![](logo.png)', 'Notebook');
+  assert.equal(parsed.title, 'Notebook');
+  assert.equal(parsed.titleLabel, 'Notebook');
+  assert.equal(parsed.outline[0].label, 'Notebook');
+  assert.match(parsed.titleHtml, /data-image-id="0"/);
+  assert.equal(parsed.images[0].target, 'logo.png');
+  assert.equal(parsed.html, '');
+  const withAlt = renderMarkdown('# ![Brand](logo.png)', 'Notebook');
+  assert.equal(withAlt.title, 'Brand');
+  assert.equal(withAlt.titleLabel, '');
+});
+
+test('a multi-paragraph item makes the entire ordered or unordered list loose', () => {
+  for (const source of ['- First\n\n  Second\n- Third', '1. First\n\n   Second\n2. Third']) {
+    assert.match(renderMarkdown(source).html, /<li><p>First<\/p><p>Second<\/p><\/li><li><p>Third<\/p><\/li>/);
+  }
+});
+
+test('GFM tables pad and truncate body rows to the aligned header width within a bounded grid', () => {
+  const { html } = renderMarkdown('| A | B |\n| --- | ---: |\n| 1 |\n| 2 | 3 | 4 |');
+  assert.ok(html.includes('<tr><td>1</td><td class="align-right"></td></tr>'));
+  assert.ok(html.includes('<tr><td>2</td><td class="align-right">3</td></tr>'));
+  const wide = '| a '.repeat(500) + '|\n' + '| --- '.repeat(500) + '|\n';
+  assert.throws(() => renderMarkdown(wide + '| b |\n'.repeat(500)), /table limit/);
 });
 
 test('Markdown renders GFM tables, tasks, references, footnotes, nested lists and code', () => {

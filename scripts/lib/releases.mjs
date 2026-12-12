@@ -17,7 +17,7 @@ export function releaseSource(commit, message, parents) {
   const marker = /^(?:Org|Markup)-Preview-Source: ([a-f0-9]{40})$/m.exec(message)?.[1];
   return marker && parents.length === 1 && parents[0] === marker ? marker : commit;
 }
-export function planRelease(initial, tags, source) {
+export function planRelease(initial, tags, source, isAncestor) {
   parseVersion(initial);
   if (!/^[a-f0-9]{40}$/.test(source)) throw new Error('A full source commit SHA is required.');
   const stable = tags.filter(({ tag }) => /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(tag));
@@ -29,6 +29,12 @@ export function planRelease(initial, tags, source) {
     const latest = stable.at(-1);
     if (!latest) version = initial;
     else {
+      // The release tag identifies a version-stamping commit on a side
+      // branch. Compare the original main sources, including legacy tags.
+      if (!isAncestor(latest.source, source)) {
+        if (isAncestor(source, latest.source)) return { source, supersededBy: latest.tag };
+        throw new Error(`Release source diverged from ${latest.tag}.`);
+      }
       const [major, minor] = parseVersion(latest.tag.slice(1));
       version = `${major}.${minor + 1}.0`;
       parseVersion(version);
@@ -48,41 +54,45 @@ export async function stampVersion(directory, version) {
   await writeFile(packagePath, JSON.stringify(pkg, null, 2) + '\n');
   await writeFile(lockPath, JSON.stringify(lock, null, 2) + '\n');
 }
-export function assetNames(version) {
+function releaseManifest(version) {
   parseVersion(version);
-  return [
-    `markup-preview-${version}-arm64.dmg`, `markup-preview-${version}-arm64.zip`,
-    `markup-preview-${version}.AppImage`, `markup-preview-${version}.tar.gz`,
-    `markup-preview-${version}-win-x64-setup.exe`,
-    'SHA256SUMS-darwin-arm64.txt', 'SHA256SUMS-linux-x64.txt', 'SHA256SUMS-win32-x64.txt',
-  ];
+  const prefix = `markup-preview-${version}`;
+  const checksums = {
+    'SHA256SUMS-darwin-arm64.txt': [`${prefix}-arm64.dmg`, `${prefix}-arm64.zip`],
+    'SHA256SUMS-linux-x64.txt': [`${prefix}.AppImage`, `${prefix}.tar.gz`],
+    'SHA256SUMS-win32-x64.txt': [`${prefix}-win-x64-setup.exe`],
+  };
+  return { names: [...Object.values(checksums).flat(), ...Object.keys(checksums)], checksums };
 }
+export const assetNames = (version) => releaseManifest(version).names;
 export async function sha256(file) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest('hex');
 }
 export async function verifyAssets(directory, version) {
-  const expected = assetNames(version).sort();
+  const { names, checksums } = releaseManifest(version);
+  const expected = names.sort();
   const actual = (await readdir(directory)).sort();
   if (JSON.stringify(expected) !== JSON.stringify(actual)) throw new Error('Release must contain exactly the macOS, Linux, and Windows packages and their checksum files.');
-  const checksummed = new Set();
-  for (const name of expected.filter((name) => name.startsWith('SHA256SUMS-'))) {
-    const lines = (await readFile(path.join(directory, name), 'utf8')).trim().split('\n');
+  const digests = new Map();
+  for (const [name, packages] of Object.entries(checksums)) {
+    const lines = (await readFile(path.join(directory, name), 'utf8')).trimEnd().split(/\r?\n/);
     for (const line of lines) {
       const match = /^([a-f0-9]{64})  (.+)$/.exec(line);
-      if (!match || path.basename(match[2]) !== match[2] || !expected.includes(match[2]) || match[2].startsWith('SHA256SUMS-')) throw new Error('Invalid checksum entry.');
-      if (checksummed.has(match[2])) throw new Error('Duplicate checksum entry.');
-      if (await sha256(path.join(directory, match[2])) !== match[1]) throw new Error(`Checksum mismatch: ${match[2]}`);
-      checksummed.add(match[2]);
+      if (!match || !packages.includes(match[2])) throw new Error(`Invalid checksum entry in ${name}.`);
+      if (digests.has(match[2])) throw new Error(`Duplicate checksum entry in ${name}.`);
+      digests.set(match[2], match[1]);
     }
+    if (packages.some((file) => !digests.has(file))) throw new Error(`Missing checksum in ${name}.`);
   }
-  if (checksummed.size !== expected.filter((name) => !name.startsWith('SHA256SUMS-')).length) throw new Error('All packages need checksums.');
   return Promise.all(expected.map(async (name) => {
     const file = path.join(directory, name);
     const info = await stat(file);
     if (!info.isFile() || info.size === 0) throw new Error(`Empty or invalid release asset: ${name}`);
-    return { name, file, size: info.size, digest: `sha256:${await sha256(file)}` };
+    const digest = await sha256(file);
+    if (digests.has(name) && digests.get(name) !== digest) throw new Error(`Checksum mismatch: ${name}`);
+    return { name, file, size: info.size, digest: `sha256:${digest}` };
   }));
 }
 export function assertMainRelease(env) {

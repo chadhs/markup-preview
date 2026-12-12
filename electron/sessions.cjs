@@ -4,8 +4,6 @@ const { createImageReader } = require('./images.cjs');
 
 const MAX_TABS = 20;
 const MAX_SESSION_BYTES = 64 * 1024 * 1024;
-const message = (error) => error.code === 'ENOENT'
-  ? 'File unavailable. Waiting for it to return, or open another file.' : error.message;
 
 function createSessions({ read = readDocument, watch = watchDocument, canonicalize = realpath,
   imageReader = createImageReader, changed = () => {}, recent = () => {} } = {}) {
@@ -35,9 +33,21 @@ function createSessions({ read = readDocument, watch = watchDocument, canonicali
     activeId = id;
     return publish(switching, '', fragment ? { documentId: id, fragment } : null);
   }
+  async function matchingTab(file) {
+    // A watched path (or any parent directory) may have been retargeted since
+    // it was opened. Resolve the current paths only when deciding tab reuse.
+    const identity = await canonicalize(file);
+    const entries = [...documents.values()];
+    const exact = entries.find((entry) => entry.doc.path === file);
+    if (exact) return exact;
+    // An unavailable alias keeps its watcher but cannot claim its old target.
+    const targets = await Promise.allSettled(entries.map((entry) => canonicalize(entry.doc.path)));
+    return entries.find((entry, i) => documents.has(entry.doc.id)
+      && targets[i].status === 'fulfilled' && targets[i].value === identity);
+  }
   function openMany(paths, { fragment = null, isCurrent = () => true } = {}) {
     if (!Array.isArray(paths) || !paths.length || paths.length > 100 || paths.some((p) => typeof p !== 'string')) {
-      return Promise.reject(new Error('Choose between 1 and 100 Org or Markdown files.'));
+      return Promise.reject(new Error('Choose between 1 and 100 Org, Markdown or AsciiDoc files.'));
     }
     const epoch = generation;
     const work = async () => {
@@ -48,14 +58,13 @@ function createSessions({ read = readDocument, watch = watchDocument, canonicali
         try {
           // Validate extension and contents before canonicalizing the identity.
           const doc = await read(file);
-          const identity = await canonicalize(doc.path);
+          const existing = await matchingTab(doc.path);
           if (epoch !== generation || !isCurrent()) break;
-          const existing = [...documents.values()].find((entry) => entry.identity === identity);
-          if (existing) { activate(existing.doc.id, fragment); continue; }
+          if (existing && documents.has(existing.doc.id)) { activate(existing.doc.id, fragment); continue; }
           if (documents.size >= MAX_TABS) throw new Error(`Up to ${MAX_TABS} documents can be open. Close a tab first.`);
           if (size() + doc.size > MAX_SESSION_BYTES) throw new Error('Open documents are limited to 64 MiB in total. Close a tab first.');
           const id = `document-${++nextId}`;
-          const entry = { identity, doc: { ...doc, id, revision: 1 }, error: '', stop: () => {} };
+          const entry = { doc: { ...doc, id, revision: 1 }, error: '', stop: () => {} };
           documents.set(id, entry);
           entry.stop = watch(doc.path, (next) => {
             if (documents.get(id) !== entry) return;
@@ -73,12 +82,13 @@ function createSessions({ read = readDocument, watch = watchDocument, canonicali
             publish(id === activeId);
           }, (error) => {
             if (documents.get(id) !== entry) return;
-            entry.error = message(error);
+            entry.error = error.code === 'ENOENT'
+              ? 'File unavailable. Waiting for it to return, or open another file.' : error.message;
             publish(false);
           });
           recent(doc.path);
           activate(id, fragment);
-        } catch (error) { errors.push(`${file}: ${message(error)}`); }
+        } catch (error) { errors.push(`${file}: ${error.code === 'ENOENT' ? 'File not found.' : error.message}`); }
       }
       if (epoch !== generation) return snapshot();
       return errors.length ? publish(!activeId, errors.join('\n')) : snapshot();

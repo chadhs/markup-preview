@@ -33,6 +33,25 @@ test('HTTP image downloads support Org query strings, Markdown extensionless URL
   }
 });
 
+test('SVG views share one in-flight download and preserve their own fragments across redirects', async () => {
+  const bytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const data = `data:image/svg+xml;base64,${bytes.toString('base64')}`;
+  const url = 'https://example.invalid/icons.svg?size=1';
+  for (const format of ['org', 'markdown']) {
+    const calls = [];
+    const { read, images } = setup([url + '#red', url + '#blue', url, url + '&override#red'], { fetch: async (requested) => {
+      calls.push(requested);
+      if (requested === url) return new Response(null, { status: 302, headers: { Location: '/sprite' } });
+      if (requested === url + '&override') return new Response(null, { status: 302, headers: { Location: '/sprite#green' } });
+      return new Response(bytes);
+    } }, format);
+    assert.deepEqual(await Promise.all(images.map(read)), ['#red', '#blue', '', '#green'].map((hash) => ({ dataUrl: data + hash })));
+    assert.deepEqual(calls, [url, 'https://example.invalid/sprite', url + '&override', 'https://example.invalid/sprite']);
+    assert.deepEqual(await read(images[1]), { dataUrl: data + '#blue' });
+    assert.equal(calls.length, 4);
+  }
+});
+
 test('remote formats are detected from bytes, independent of extension and content type', async () => {
   const formats = [
     [fixturePng, 'png'],

@@ -30,6 +30,7 @@ function remoteUrl(target, base) {
 }
 
 async function remoteBytes(url, available, consume, fetchImage, signal) {
+  let redirectHash;
   for (let redirects = 0; ; redirects++) {
     signal.throwIfAborted();
     const response = await fetchImage(url.href, { redirect: 'manual', credentials: 'omit', referrerPolicy: 'no-referrer', signal });
@@ -39,6 +40,9 @@ async function remoteBytes(url, available, consume, fetchImage, signal) {
       const location = response.headers.get('location');
       if (!location) throw new Error('Remote image redirect has no destination.');
       url = remoteUrl(location, url);
+      // A redirect without a fragment inherits the original image view.
+      if (location.includes('#')) redirectHash = url.hash;
+      url.hash = '';
       continue;
     }
     if (!response.ok) {
@@ -64,12 +68,19 @@ async function remoteBytes(url, available, consume, fetchImage, signal) {
         consume(value.byteLength);
         chunks.push(Buffer.from(value));
       }
-      return Buffer.concat(chunks, total);
+      return { content: Buffer.concat(chunks, total), redirectHash };
     } catch (error) {
       await reader.cancel().catch(() => {});
       throw error;
     } finally { reader.releaseLock(); }
   }
+}
+
+// Fragments select views within one SVG. Cache and charge the bytes only once.
+function imageView(result, hash) {
+  if (!result.dataUrl) return result;
+  const view = result.dataUrl.startsWith('data:image/svg+xml;') ? result.redirectHash ?? hash : '';
+  return { dataUrl: result.dataUrl + view };
 }
 
 // Bind reads to actual links in one document revision, never renderer-supplied paths.
@@ -89,9 +100,11 @@ function createImageReader(doc, { fetch: fetchImage = globalThis.fetch, timeoutM
       current();
       if (!target) throw new Error('Unsupported image link.');
       const url = /^https?:\/\//i.test(target) ? remoteUrl(target) : null;
+      const hash = url?.hash ?? '';
+      if (url) url.hash = '';
       const file = url ? null : resolveLocalPath(doc.path, target);
       const key = url ? url.href : file;
-      if (cache.has(key)) return await cache.get(key);
+      if (cache.has(key)) return imageView(await cache.get(key), hash);
       if (cache.size >= MAX_IMAGE_LINKS) throw new Error('Image limit reached for this document.');
       const loading = (url ? remoteQueue : localQueue).then(async () => {
         current();
@@ -107,12 +120,12 @@ function createImageReader(doc, { fetch: fetchImage = globalThis.fetch, timeoutM
             const signal = AbortSignal.any([lifecycle.signal, controller.signal]);
             const timer = setTimeout(() => controller.abort(new Error('Remote image timed out.')), timeoutMs);
             try {
-              const content = await remoteBytes(url, () => remaining, consume, fetchImage, signal);
+              const { content, redirectHash } = await remoteBytes(url, () => remaining, consume, fetchImage, signal);
               current();
               signal.throwIfAborted();
               const mime = imageMime(null, content);
               retained = true;
-              return { dataUrl: `data:${mime};base64,${content.toString('base64')}` };
+              return { dataUrl: `data:${mime};base64,${content.toString('base64')}`, redirectHash };
             } catch (error) {
               current();
               if (controller.signal.aborted) throw new Error('Remote image timed out.');
@@ -147,7 +160,7 @@ function createImageReader(doc, { fetch: fetchImage = globalThis.fetch, timeoutM
       }).catch((error) => ({ error: error.code === 'ENOENT' ? 'Image not found.' : error.code === 'EACCES' ? 'Image is not readable.' : error.message }));
       cache.set(key, loading);
       if (url) remoteQueue = loading; else localQueue = loading;
-      return await loading;
+      return imageView(await loading, hash);
     } catch (error) {
       return { error: error.message };
     }

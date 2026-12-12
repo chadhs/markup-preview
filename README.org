@@ -1,11 +1,11 @@
 #+title: markup-preview
-#+subtitle: A live reader for Org mode and Markdown
+#+subtitle: A live reader for Org mode, Markdown, and AsciiDoc
 
 [[file:build/icons/128x128.png]]
 
-Markup Preview is a standalone previewer for Org-mode and Markdown files
-(more formats to come!) on macOS, Linux, and Windows 11. Keep writing in your editor;
-read your notes here, follow their outline, and see the preview update when you save.
+Markup Preview opens Org, Markdown, and AsciiDoc files on macOS, Linux,
+and Windows 11. Keep writing in your editor. Follow the outline here and
+see the preview update when you save.
 No Emacs installation, account, or cloud service is needed. Your files stay local.
 
 [[#install][Install on macOS, Omarchy, or Windows]]
@@ -21,9 +21,9 @@ The same Org notebook in Default Dark.
 [[file:docs/screenshots/preview-org-dark.png]]
 
 * Everyday reading
-Open local UTF-8 =.org=, =.md=, and =.markdown= files. Keep the same file open in your
-editor and save changes to update the preview. Click a heading in the outline
-to jump through the document. Previewing never modifies your files.
+Open local UTF-8 =.org=, =.md=, =.markdown=, =.adoc=, and =.asciidoc= files.
+Keep the same file open in your editor and save changes to update the preview.
+Click a heading in the outline to jump through the document. Previewing never modifies your files.
 
 Open files with the toolbar, drag and drop, or =Cmd/Ctrl+O=. The app polls
 open files every 300 ms and keeps watching after atomic saves or deletion
@@ -94,8 +94,10 @@ If a document cannot be rendered, its tab still shows that file's original
 source and a persistent error. Saving a corrected file retries the preview.
 Parsing and HTML generation run in a cancellable browser worker with a
 15-second deadline. Previews allow 250,000 syntax-tree nodes, 128 levels
-of nesting, and 32 Mi UTF-16 characters of generated HTML. YAML and TOML front
-matter over 128 Ki characters stays visible as source with a warning.
+of nesting, and 32 Mi UTF-16 characters of generated HTML. Markdown and
+AsciiDoc tables can span up to 250,000 cells in total, including padding.
+YAML and TOML front matter over 128 Ki characters stays visible as source
+with a warning.
 These limits bound processing separately from the source-file byte limits.
 Mounting the resulting HTML and document search still run in the reader.
 
@@ -125,7 +127,7 @@ source visible.
 [[file:docs/screenshots/preview-org-diagrams.png]]
 
 Mermaid source blocks render as diagrams automatically when you open or save
-an Org or Markdown file. The renderer is bundled locally; no Emacs, CLI tool, or network
+an Org, Markdown, or AsciiDoc file. The renderer is bundled locally; no Emacs, CLI tool, or network
 connection is required. Flowcharts and sequence diagrams are covered by the
 app's desktop checks. Other diagram types in the bundled Mermaid library can
 render, subject to the same limits and offline asset restrictions.
@@ -238,8 +240,51 @@ Inline and reference-style local and remote images retain their alt text.
 Images wrapped in links remain clickable. Embedded HTML displays as escaped text.
 Math, MDX, and wiki-link syntax are not supported.
 
+* AsciiDoc support
+Open =.adoc= or =.asciidoc= files, including uppercase extensions, in the same
+tabs as your other documents. Try the [[file:examples/welcome.adoc][AsciiDoc garden notebook]].
+
+A document header supplies the title, author, revision date, and keywords.
+Without a title the reader uses the filename. Section headings appear in the
+outline. The preview supports emphasis, inline code, lists, checkboxes,
+descriptions, admonitions, quotes, basic tables, and source blocks.
+
+#+begin_example
+= Field notebook
+Ada Example
+:keywords: garden, experiments
+:imagesdir: images
+
+See <<plan,the plan>> or xref:notes.md#results[the results].
+
+[#plan]
+== Planting plan
+
+NOTE: Leave room between the rows.
+
+image::garden.jpg[Garden in spring]
+
+[source,mermaid]
+----
+flowchart LR
+  Plant --> Water
+----
+#+end_example
+
+Use =image::= on its own line or =image:= within a paragraph. The same
+automatic HTTP and HTTPS downloads, offline behavior, and image limits
+apply here. Use =link:= or =xref:= for local documents and =<<id,label>>=
+for a section in the same file. Anchor names are case sensitive.
+
+The reader uses Asciidoctor in secure mode to parse blocks and renders a
+subset of inline markup. It never processes include files, loads document
+extensions, or runs embedded HTML. Passthrough blocks display as text.
+Complex macros, custom substitutions, merged table cells, and publication
+layouts may look different from an Asciidoctor export. Source view retains
+the original document.
+
 * Local document links
-Links between local Org and Markdown documents open in tabs. Relative paths
+Links between local Org, Markdown, and AsciiDoc documents open in tabs. Relative paths
 resolve from the source file's folder; absolute paths, =~/= paths, and local
 =file:= URLs also work. An already-open destination reuses its tab.
 Markdown links can target headings with =other.md#heading=. Org file links
@@ -252,7 +297,7 @@ the current document open; a missing heading opens the destination and shows
 an explanation. Other local file types and custom protocols are not opened.
 There is no editing, execution, or automatic navigation when a document loads.
 
-Try [[file:examples/welcome.org][the Org notebook]] and [[file:examples/welcome.md][the Markdown notebook]].
+Try [[file:examples/welcome.org][the Org notebook]], [[file:examples/welcome.md][the Markdown notebook]], or [[file:examples/welcome.adoc][the AsciiDoc notebook]].
 
 * Hugo posts and pages
 Hugo metadata appears beneath the document title: author, date, and tags.
@@ -283,8 +328,8 @@ content file; it does not execute Hugo templates, shortcodes, or site builds.
 
 * Install
 You do not need Node.js, npm, or Emacs to use a downloaded release.
-Supported downloads are macOS Apple Silicon and Linux x86_64, including
-Arch-based systems such as Omarchy.
+Downloads support Apple Silicon Macs, Linux x86_64 (including Omarchy),
+and Windows 11 on Intel or AMD x64 PCs.
 
 Open [[https://github.com/chadhs/markup-preview/releases/latest][the latest release]] and expand *Assets*. Markup Preview begins at =v0.7.0=;
 earlier versions were named Org Preview.
@@ -309,10 +354,11 @@ Download the matching =SHA256SUMS-darwin-arm64.txt=,
    user. It installs under =%LOCALAPPDATA%\Programs\markup-preview= without
    administrator access and adds a Start menu shortcut.
 3. Open *Start → Markup Preview*. Click *Open file*, press =Ctrl+O=, or drag
-   an Org or Markdown document from Explorer into the app.
+   an Org, Markdown, or AsciiDoc document from Explorer into the app.
 4. To open documents from Explorer, choose *Open with → Markup Preview*.
    If it is not listed, choose the executable at the installation path below.
-   Select your preferred default handler through *Settings → Apps → Default apps*.
+   The installer adds an *Open with* option and preserves your existing editor.
+   Choose a different default through *Settings → Apps → Default apps*.
 
 These installers are unsigned. Windows may show a SmartScreen or
 unknown-publisher warning. Verify the download and only proceed if you trust
@@ -363,7 +409,7 @@ Your documents and preferences remain. Preferences live under
    older copy if you are updating. Eject the disk image afterward.
 4. Open *Applications → Markup Preview*. Launch the installed copy rather than
    a copy inside Downloads or the mounted disk image.
-5. Click *Open file* or press =⌘O= and choose an Org or Markdown file. You can also drag
+5. Click *Open file* or press =⌘O= and choose an Org, Markdown, or AsciiDoc file. You can also drag
    a file into the app, or use Finder's *Open With → Markup Preview*.
 
 Mac builds use an ad-hoc signature to seal the app's contents. They are not
@@ -382,7 +428,7 @@ re-download it and compare its checksum. Report the exact alert if that
 persists or the approval option is unavailable.
 
 Keep one installed copy to avoid ambiguous Finder entries. To make previews
-the default for =.org= files, optionally choose an Org or Markdown file in Finder, press
+the default for a file type, select a file of that type in Finder and press
 =⌘I=, select Markup Preview under *Open with*, and click *Change All*.
 
 You can open files from Terminal after installation:
@@ -424,7 +470,7 @@ on download speed. Setup needs internet access; the installed app runs on its ow
    *Applications*, replacing an older installed copy if needed. If you cannot
    write to =/Applications=, use =Applications= inside your home folder instead.
    Launch the installed copy from Finder or Spotlight; you can also add it to
-   the Dock or use *Open With* for Org and Markdown files. Keep one installed copy.
+   the Dock or use *Open With* for Org, Markdown, and AsciiDoc files. Keep one installed copy.
 
 4. To update, return to the checkout, fetch the release tags, and rebuild.
    Quit the installed app and replace it with the new build using step 3.
@@ -464,7 +510,7 @@ ln -sfn "$HOME/.local/opt/markup-preview-$MARKUP_PREVIEW_VERSION/markup-preview"
 #+end_src
 
 The app opens its welcome document. Click *Open file*, press =Ctrl+O=, or
-drag an Org or Markdown file into the window. To open a file from a terminal:
+drag an Org, Markdown, or AsciiDoc file into the window. To open a file from a terminal:
 
 #+begin_src sh
 "$HOME/.local/bin/markup-preview" "$HOME/notes/today.org"
@@ -485,14 +531,14 @@ cat > "$HOME/.local/share/applications/markup-preview.desktop" <<EOF_DESKTOP
 Type=Application
 Name=Markup Preview
 GenericName=Markup document viewer
-Comment=Read Org and Markdown files and follow changes as you save
+Comment=Read Org, Markdown, and AsciiDoc files and follow changes as you save
 Exec="$HOME/.local/bin/markup-preview" %f
 Icon=$HOME/.local/opt/markup-preview-$MARKUP_PREVIEW_VERSION/resources/icon.png
 Terminal=false
 Categories=Office;
-MimeType=text/org;text/x-org;text/markdown;text/x-markdown;
+MimeType=text/org;text/x-org;text/markdown;text/x-markdown;text/asciidoc;text/x-asciidoc;
 StartupWMClass=markup-preview
-Keywords=org-mode;Markdown;Emacs;notes;
+Keywords=org-mode;Markdown;AsciiDoc;Emacs;notes;
 EOF_DESKTOP
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$HOME/.local/share/applications"
@@ -500,14 +546,16 @@ fi
 #+end_src
 
 Open Omarchy's app launcher and search for *Markup Preview*. The file manager
-can also offer it under *Open With*. Optionally make it the default Org
-viewer after creating the desktop entry:
+can also offer it under *Open With*. To use it as the default viewer, run only
+the commands for the file types you want to change.
 
 #+begin_src sh
 xdg-mime default markup-preview.desktop text/org
 xdg-mime default markup-preview.desktop text/x-org
 xdg-mime default markup-preview.desktop text/markdown
 xdg-mime default markup-preview.desktop text/x-markdown
+xdg-mime default markup-preview.desktop text/asciidoc
+xdg-mime default markup-preview.desktop text/x-asciidoc
 #+end_src
 
 *** AppImage alternative
@@ -523,7 +571,7 @@ chmod +x "markup-preview-$MARKUP_PREVIEW_VERSION.AppImage"
 #+end_src
 
 If [[https://archlinux.org/packages/extra/x86_64/fuse2/][fuse2]] is installed, you can omit =--appimage-extract-and-run=.
-The test machine lacked FUSE 2, so direct mounted execution was not verified.
+Direct FUSE launch was also verified on Omarchy with the AsciiDoc notebook.
 See [[https://docs.appimage.org/user-guide/troubleshooting/fuse.html][AppImage's FUSE guidance]] if needed. Neither AppImage launch mode
 installs a launcher by itself; use the tar instructions above for a persistent
 user-local installation with a desktop entry.
@@ -573,7 +621,9 @@ and uses OpenGL acceleration. No extra launcher flags are needed. An explicit
 
 * Approach
 Electron provides the desktop shell. Orga parses Org syntax, and
-=mdast-util-from-markdown= with GFM extensions parses Markdown. Explicit HTML
+=mdast-util-from-markdown= with GFM extensions parses Markdown. AsciiDoc
+loads =@asciidoctor/core= on demand. Its block tree is mapped to the same
+representation as Markdown without using the processor's HTML. Explicit HTML
 renderers share the reading interface, syntax highlighting, and resource
 presentation. DOMPurify sanitizes the output in a sandboxed renderer.
 
@@ -627,7 +677,7 @@ npm run checksums  # SHA-256 sums for the packages in release/
 macOS builds are ad-hoc signed. CI verifies the signatures inside both ZIP
 and DMG packages. Developer ID signing and notarization are still needed
 for downloads that macOS trusts automatically. The app declares itself as
-an Org or Markdown file viewer so installed builds can appear in Open With.
+an Org, Markdown, or AsciiDoc file viewer so installed builds can appear in Open With.
 
 * Development and checks
 #+begin_src sh
@@ -662,9 +712,17 @@ and mail links, and keyboard shortcuts on Apple Silicon. The Mac packages
 are ad-hoc signed and unnotarized; first launch requires app-specific
 approval. Keep one installed copy to avoid ambiguous Finder Open With entries.
 
+** macOS Finder acceptance
+CI asks Launch Services whether the extracted app can open all five file
+extensions. Check Finder's menu on a desktop before shipping association changes.
+With a single installed copy in Applications, eject any mounted DMG and
+open one file of each format from Finder. Check *Open With* for duplicate
+entries. Open a second file with the app running and check that it lands in
+a tab. Record the macOS and app versions and the result on the pull request.
+
 ** Windows 11 acceptance before release
 A passing Windows Server CI job does not complete Windows 11 desktop
-acceptance. Before merging Windows support, download the Windows installer
+acceptance. For changes to Windows support, download the Windows installer
 artifact from the pull request checks and spend 30–60 minutes on an Intel/AMD
 Windows 11 PC or x64 VM. Record the OS version, app version, and results in
 the pull request. Merging to =main= automatically publishes a release.
@@ -672,7 +730,7 @@ the pull request. Merging to =main= automatically publishes a release.
 1. Install as a normal user; check the icon, Start menu launch, Explorer
    *Open with*, and paths with spaces and Unicode. Keep an existing default
    editor selected and confirm that it remains your chosen handler.
-2. Open multiple Org and Markdown files by picker, Explorer, drag-and-drop,
+2. Open multiple Org, Markdown, and AsciiDoc files by picker, Explorer, drag-and-drop,
    and PowerShell, including while the app is already running. Verify local
    links and images with drive paths, relative paths, file URLs, and CRLF.
 3. Save from your editor, including atomic replacement and delete/recreate.
@@ -687,6 +745,12 @@ Dependabot opens weekly npm and GitHub Actions update PRs for review. Electron
 updates remain separate because its runtime ships with the application.
 Orga and text-kit are pinned with local patches; update those packages and
 their patches together. Action versions are pinned to immutable commits.
+Run =npm run notices= after dependency updates. Linux CI checks the resulting
+file against the committed copy. Asciidoctor 4.4.0 omits its license from
+the npm archive, so the notices script includes the upstream license from
+=scripts/licenses/= for that specific version.
+The =tar= and =minimatch= overrides keep the packaging tools on patched
+versions. Revisit them when electron-builder updates its dependency ranges.
 Dependency updates still require the desktop and packaged-application checks;
 they are not merged automatically.
 
@@ -702,6 +766,8 @@ in the source tree.
 | =electron/documents.cjs= | Bounded reads and file watching  |
 | =electron/preload.cjs= | Narrow bridge to the renderer      |
 | =src/org.js=          | Org AST to escaped HTML            |
+| =src/asciidoc.js=     | AsciiDoc blocks and inline markup   |
+| =src/markdown.js=     | Markdown and AsciiDoc rendering    |
 | =src/app.js=          | Reading interface and navigation   |
 | =src/search.js=       | Search ranges inside the document  |
 | =examples/welcome.org= | A notebook to try on first launch |
@@ -736,7 +802,9 @@ merges, so a skip marker inherited by a squash message cannot suppress a
 release. It runs only after merging into main, checks out that exact merged
 commit, and verifies that the commit belongs to main's history. It never
 executes an unmerged PR head. Duplicate push/merge events reuse the same
-release and do not increment the version twice.
+release and do not increment the version twice. When an untagged build
+has been overtaken by a release of a later commit, a retry skips it.
+A tagged draft can still be completed under its original version.
 
 For recovery, open Actions → Release a minor version → Run workflow and
 select =main=. This uses the same checks, checksum verification, and retry
@@ -744,8 +812,9 @@ rules. A manual run for an already-published main commit does nothing. Direct
 pushes containing skip markers can be recovered this way too.
 
 Only the publisher job has repository write permission. It checks all five
-packages against their checksums, creates a versioned source commit and tag,
-uploads eight assets to a draft, then publishes after every upload succeeds.
+packages against the checksum file for each platform, creates a versioned
+source commit and tag, uploads eight assets to a draft, then publishes after
+every upload succeeds.
 The tagged commit has the merged main commit as its parent. It updates only
 the package versions, so checking out a tag reproduces the released version.
 The workflow never pushes a version-bump commit back to =main= or triggers
@@ -761,7 +830,7 @@ publish nothing. Generated release notes list changes since the previous tag
 and include version-specific installation instructions and known limits.
 
 * License and acknowledgments
-The project uses the [[file:LICENSE][BSD 3-Clause license]]. The [[https://github.com/orgapp/orgajs][Orga]] parser is MIT-licensed.
+The project uses the [[file:LICENSE][BSD 3-Clause license]]. Both [[https://github.com/orgapp/orgajs][Orga]] and [[https://github.com/asciidoctor/asciidoctor.js][Asciidoctor.js]] use the MIT license.
 [[https://github.com/pluk-inc/markdown-preview][Markdown Preview]] inspired the workflow. This is an independent implementation.
 
 See [[file:THIRD-PARTY-NOTICES.org][third-party notices]] for dependency licenses.

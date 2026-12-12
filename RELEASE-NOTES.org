@@ -6,6 +6,23 @@ pass. The first version is =0.1.0=, followed by =0.2.0=, =0.3.0=, and so on.
 The GitHub release page contains the exact version, changes, downloads,
 and checksums. Pull requests do not publish releases.
 
+* AsciiDoc and reader fixes
+- Open =.adoc= and =.asciidoc= files with live updates, search, source view,
+  outline, images, local document links, highlighting, and Mermaid diagrams.
+  Try [[file:examples/welcome.adoc][the garden notebook]]. Includes and extensions stay disabled.
+- Keep the correct tab when file aliases change. Retain reading position
+  while switching tabs during a render. Enable Source and Find immediately.
+- Preserve Org mixed checkboxes, explicit IDs, and dollar signs in nested
+  lists. Keep links, images, and footnotes in promoted Markdown headings.
+  Respect paragraph boundaries in lists and column counts in tables.
+- Search across inline formatting without joining paragraphs or table cells.
+  Share downloads across remote SVG views and retain their fragments.
+- Preserve existing Windows file handlers during install and removal.
+  Older installers may have overwritten a fallback handler. Choose your
+  preferred editor in Windows Settings if you need to restore it.
+- Refresh the Electron runtime, dependencies, and third-party notices.
+  Check platform-specific checksums and skip superseded release attempts.
+
 * Bounded processing and independent image loading
 - Generate previews in cancellable browser workers and validate source resources
   in separate Node worker threads, with 15-second processing deadlines.
@@ -99,9 +116,9 @@ and checksums. Pull requests do not publish releases.
 - Test multi-megabyte documents, source view, search, outline navigation,
   and live saves in the desktop smoke suite.
 
-* A live reader for Org and Markdown files
-Markup Preview opens local =.org=, =.md=, and =.markdown= files and refreshes the document when you
-save in your editor. It runs on macOS, Linux, and Windows 11 without requiring Emacs,
+* A live reader for Org, Markdown, and AsciiDoc files
+Markup Preview opens local =.org=, =.md=, =.markdown=, =.adoc=, and =.asciidoc= files.
+It refreshes the document when you save in your editor. It runs on macOS, Linux, and Windows 11 without requiring Emacs,
 an account, or a cloud service.
 
 The application includes:
@@ -111,11 +128,13 @@ The application includes:
 - Headings, emphasis, tasks, tags, lists, checkboxes, tables, and code blocks.
 - HTTP/HTTPS/mailto links and common internal heading links.
 - An Org heading icon and Linux desktop entries with window matching,
-  searchable keywords, Org and Markdown MIME types, and local file-URL handling.
+  searchable keywords, Org, Markdown, and AsciiDoc MIME types, and local file-URL handling.
 
-Document code and embedded HTML never execute. The renderer is sandboxed,
-and documents cannot load remote resources. Web links open in your browser;
-mail links open your mail client. No telemetry is included.
+Opening a document with HTTP or HTTPS images automatically contacts those
+hosts, including localhost and LAN hosts. Requests omit cookies, authentication,
+and document referrers. Your documents stay local. The sandboxed renderer
+does not execute document code or embedded HTML. Web links open in your
+browser and mail links open your mail client. No telemetry is included.
 
 * Downloads
 Replace =VERSION= below with the version shown on the GitHub release page.
@@ -151,8 +170,6 @@ AUR or pacman package yet.
 - Org rendering covers the documented subset, not full Emacs export parity.
 - Unsupported local file types, math, diagram engines other than Mermaid, Babel,
   remote includes, agenda features, Quick Look, and automatic updates are excluded.
-- Direct FUSE-mounted AppImage launch was not tested on the Omarchy machine,
-  which lacks FUSE 2. Extract-and-run and tar execution passed.
 - Intel macOS and other architectures have no verified binaries in this release.
 - Multiple registered Mac app copies can confuse Finder's generic Open With
   entry. Selecting the exact app works; single-copy installation still needs
@@ -163,9 +180,10 @@ CI checks the implementation on macOS, Linux, and Windows Server 2025. Earlier O
 releases were also tested on real Omarchy Wayland/XWayland and with native
 Mac file actions. CI tests the Mac ZIP application
 and validates the extracted AppImage's desktop entry, icon, and sandbox flags.
+Direct FUSE-mounted launch and the AsciiDoc example were verified on Omarchy.
 Windows CI checks the installed executable, file handlers, reinstall, and uninstall.
 The README includes the required Windows 11 desktop acceptance checklist. Automated tests stay in the
 repository; per-run screenshots and build logs are CI artifacts.
 
-Markup Preview and its artwork use BSD-3-Clause. The Org parser, Orga, uses MIT.
+Markup Preview and its artwork use BSD-3-Clause. Orga and Asciidoctor.js use MIT.
 Bundled dependencies retain their licenses in =THIRD-PARTY-NOTICES.org=.

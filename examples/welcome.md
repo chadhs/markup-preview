@@ -48,7 +48,8 @@ flowchart LR
 ## A little more Markdown
 
 Use **bold**, *italic*, ~~a change of mind~~, or `inline code`.
-Reference links work too: [read the Markdown guide][guide].
+Reference links work too. Read [the Markdown guide][guide] or open
+[the AsciiDoc planting plan](welcome.adoc#plan) in a new tab.
 
 > The file is yours. The editor is your choice.
 

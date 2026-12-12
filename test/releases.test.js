@@ -141,6 +141,9 @@ test('release notes use the actual version and source, without stale publication
   assert.match(notes, /SHA256SUMS-win32-x64\.txt/);
   assert.match(notes, /unsigned/);
   assert.match(notes, /MARKUP_PREVIEW_VERSION=0\.12\.0/);
+  assert.match(notes, /AsciiDoc \(\.adoc, \.asciidoc\)/);
+  assert.match(notes, /Open with option for Org, Markdown, and AsciiDoc/);
+  assert.match(notes, /Includes, custom extensions, HTML passthrough, and publication layouts are unsupported/);
   assert.ok(notes.includes('/blob/v0.12.0/README.org#install'));
   assert.ok(notes.includes(source));
   assert.match(notes, /Merged feature A/);

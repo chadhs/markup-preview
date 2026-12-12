@@ -13,7 +13,7 @@ Org is plain text with a little structure. Headings begin with stars,
 links keep their labels close, and a list is just a list. It works in
 Emacs, in your favorite editor, and on the back of an envelope.
 
-This is *markup-preview*: a live reader for your Org and Markdown files. Open a file,
+This is *markup-preview*: a live reader for Org, Markdown, and AsciiDoc. Open a file,
 keep writing in your editor, and watch this page follow along when you save.
 
 #+begin_quote
@@ -74,6 +74,6 @@ npm run dev -- ~/notes/today.org ~/notes/project.org
 #+end_src
 
 Switch tabs with =Ctrl+Tab= or =Ctrl+Shift+Tab=. Each tab remembers your place.
-Local images display inline. Links to other Org and Markdown documents open
-in tabs. Try [[file:welcome.md#code-and-diagrams][the Markdown notebook]].
+Local images display inline. Links to other documents open in tabs.
+Try [[file:welcome.md#code-and-diagrams][the Markdown notebook]] or [[file:welcome.adoc#plan][the AsciiDoc planting plan]].
 Math rendering and full Emacs export compatibility remain outside this release.

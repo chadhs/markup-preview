@@ -786,30 +786,27 @@ scan to binary search and reuses position helpers between range readers.
 Both versions stay pinned until upstream fixes replace these patches.
 
 * Automatic releases
-Every push to =main=, including merge, squash, and rebase merges, starts a
-minor release. Documentation-only merges also release. The original first version was
-=0.1.0=; subsequent versions increment the highest stable tag's minor number
-and reset its patch number, for example =0.2.0= and =0.3.0=.
+Each push to =main= starts a minor release, including documentation changes
+and merges by squash or rebase. Remove CI skip markers from the final commit
+message so GitHub starts the workflow. Releases began at =0.1.0=. Each new
+release increments the highest stable tag's minor number and resets the
+patch number to zero.
 
 Open PRs and manual Desktop checks runs only validate builds. Main releases use
 the same build workflow, stamp the selected version into both package files,
 and require all tests, platform builds, and artifact checks to pass before
 publishing. The app's version label follows that stamped version.
 
-Release runs queue instead of canceling earlier pending merges. GitHub can
-queue up to 100 pending runs. A merged-PR fallback also listens for completed
-merges, so a skip marker inherited by a squash message cannot suppress a
-release. It runs only after merging into main, checks out that exact merged
-commit, and verifies that the commit belongs to main's history. It never
-executes an unmerged PR head. Duplicate push/merge events reuse the same
-release and do not increment the version twice. When an untagged build
-has been overtaken by a release of a later commit, a retry skips it.
+GitHub queues release runs. Each run checks out the exact commit from
+the push or manual dispatch and verifies that it belongs to main's history.
+Closing a pull request does not start a separate release. If a later commit
+has already received a release tag, a retry skips an older untagged build.
 A tagged draft can still be completed under its original version.
 
 For recovery, open Actions → Release a minor version → Run workflow and
-select =main=. This uses the same checks, checksum verification, and retry
-rules. A manual run for an already-published main commit does nothing. Direct
-pushes containing skip markers can be recovered this way too.
+select =main=. This releases the current tip using the same checks, checksum
+verification, and retry rules. Use it when a skip marker in a push or squash
+message prevented a release. A run for a published commit does nothing.
 
 Only the publisher job has repository write permission. It checks all five
 packages against the checksum file for each platform, creates a versioned

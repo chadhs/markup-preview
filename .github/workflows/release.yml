@@ -2,11 +2,6 @@ name: Release a minor version
 on:
   push:
     branches: [main]
-  # This merged-only fallback is not suppressed by skip markers in squash messages.
-  # Never check out or execute an unmerged PR head in this workflow.
-  pull_request_target:
-    types: [closed]
-    branches: [main]
   workflow_dispatch:
 # Keep all pending merges instead of replacing the previous pending run.
 concurrency:
@@ -18,7 +13,7 @@ permissions:
   contents: read
 jobs:
   plan:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'pull_request_target' || github.event.pull_request.merged == true)
+    if: github.ref == 'refs/heads/main'
     timeout-minutes: 5
     runs-on: ubuntu-22.04
     outputs:
@@ -28,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -37,9 +32,6 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_SOURCE: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
-          RELEASE_PR_MERGED: ${{ github.event.pull_request.merged || false }}
-          RELEASE_PR_BASE: ${{ github.event.pull_request.base.ref || '' }}
         run: node scripts/release.mjs plan
   build:
     needs: plan
@@ -50,7 +42,7 @@ jobs:
       source: ${{ needs.plan.outputs.source }}
   publish:
     needs: [plan, build]
-    if: github.ref == 'refs/heads/main' && needs.plan.outputs.should_publish == 'true' && (github.event_name != 'pull_request_target' || github.event.pull_request.merged == true)
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.should_publish == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     permissions:
@@ -71,8 +63,5 @@ jobs:
       - name: Verify packages, tag the versioned source, and publish
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_SOURCE: ${{ needs.plan.outputs.source }}
           RELEASE_VERSION: ${{ needs.plan.outputs.version }}
-          RELEASE_PR_MERGED: ${{ github.event.pull_request.merged || false }}
-          RELEASE_PR_BASE: ${{ github.event.pull_request.base.ref || '' }}
         run: node scripts/release.mjs publish

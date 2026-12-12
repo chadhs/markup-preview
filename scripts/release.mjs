@@ -19,11 +19,10 @@ if (command === 'stamp') {
   await stampVersion(process.cwd(), process.argv[3] || process.env.RELEASE_VERSION);
 } else {
   assertMainRelease(process.env);
-  const source = process.env.RELEASE_SOURCE || process.env.GITHUB_SHA;
+  const source = process.env.GITHUB_SHA;
   if (!/^[a-f0-9]{40}$/.test(source || '')) throw new Error('Missing full source commit SHA.');
   if (git('rev-parse', 'HEAD') !== source) throw new Error('Checkout must match the triggering source commit.');
-  // A merged-event fallback may arrive after main has advanced. Only release
-  // the exact merged snapshot, and require it to be part of main's history.
+  // A queued run may start after main advances. Verify its original snapshot.
   if (!isAncestor(source, 'origin/main')) throw new Error('Release source must be part of main.');
   const repository = process.env.GITHUB_REPOSITORY;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository || '')) throw new Error('Invalid GitHub repository.');

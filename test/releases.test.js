@@ -151,17 +151,19 @@ test('release notes use the actual version and source, without stale publication
 });
 
 
-test('manual recovery and merged-PR fallback only allow trusted main events', () => {
+test('the release workflow and the publisher accept only main pushes and manual dispatches', async () => {
+  const { parse } = await import('yaml');
+  const workflow = parse(await readFile(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'));
+  assert.deepEqual(workflow.on, { push: { branches: ['main'] }, workflow_dispatch: null });
   const main = { GITHUB_ACTIONS: 'true', GITHUB_REF: 'refs/heads/main' };
-  assert.doesNotThrow(() => assertMainRelease({ ...main, GITHUB_EVENT_NAME: 'workflow_dispatch' }));
-  const merged = { ...main, GITHUB_EVENT_NAME: 'pull_request_target', RELEASE_PR_MERGED: 'true', RELEASE_PR_BASE: 'main' };
-  assert.doesNotThrow(() => assertMainRelease(merged));
-  for (const change of [{ RELEASE_PR_MERGED: 'false' }, { RELEASE_PR_BASE: 'feature' }, { GITHUB_REF: 'refs/pull/2/merge' }, { GITHUB_EVENT_NAME: 'pull_request' }]) {
-    assert.throws(() => assertMainRelease({ ...merged, ...change }), /trusted main/);
+  for (const event of ['push', 'workflow_dispatch']) {
+    assert.doesNotThrow(() => assertMainRelease({ ...main, GITHUB_EVENT_NAME: event }));
+    assert.throws(() => assertMainRelease({ ...main, GITHUB_EVENT_NAME: event, GITHUB_REF: 'refs/heads/feature' }), /trusted main/);
   }
-  assert.throws(() => assertMainRelease({ ...main, GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/feature' }), /trusted main/);
+  for (const event of ['pull_request_target', 'pull_request', 'workflow_run']) {
+    assert.throws(() => assertMainRelease({ ...main, GITHUB_EVENT_NAME: event, RELEASE_PR_MERGED: 'true', RELEASE_PR_BASE: 'main' }), /trusted main/);
+  }
 });
-
 
 test('a tagged historical draft can finish without becoming latest even if the tag endpoint omits it', async () => {
   const legacySource = releaseSource('d'.repeat(40), `Org-Preview-Source: ${earlier}`, [earlier]);

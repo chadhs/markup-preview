@@ -1,8 +1,9 @@
 #+title: Markup Preview release information
 
 * Release policy
-Each push to =main= publishes a new minor release after all three platform checks
-pass. The first version is =0.1.0=, followed by =0.2.0=, =0.3.0=, and so on.
+Pushes to =main= publish a minor release after all three platform checks pass.
+If a commit skips CI, run the release workflow manually on =main=.
+The first version is =0.1.0=, followed by =0.2.0=, =0.3.0=, and so on.
 The GitHub release page contains the exact version, changes, downloads,
 and checksums. Pull requests do not publish releases.
 
